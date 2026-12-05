@@ -1,0 +1,39 @@
+
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Elektron kutubxona | 57BOYSUN</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .library { max-width: 1100px; margin: 40px auto; padding: 20px; }
+        .library-hero { padding: 35px 20px; border-radius: 20px; text-align: center; background: linear-gradient(135deg,#102a43,#176b87); color: white; }
+        .classes { display: grid; grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); gap: 14px; margin-top: 25px; }
+        .class-card { padding: 22px 12px; text-align: center; border-radius: 14px; background: rgba(100,150,190,.12); text-decoration: none; color: inherit; font-weight: bold; }
+        .class-card:hover { transform: translateY(-3px); }
+        .back { display: inline-block; margin-top: 25px; }
+    </style>
+</head>
+<body>
+    <main class="library">
+        <section class="library-hero">
+            <h1>📚 Elektron kutubxona</h1>
+            <p>57-maktab o‘quvchilari uchun elektron darsliklar</p>
+        </section>
+
+        <h2>Sinfingizni tanlang</h2>
+        <section class="classes">
+            {% for sinf in range(5, 12) %}
+            <a class="class-card" href="{{ url_for('kutubxona_sinf', sinf=sinf) }}">
+                📘 {{ sinf }}-sinf
+            </a>
+            {% endfor %}
+        </section>
+
+<a class="back" href="{{ url_for('bosh_sahifa') }}">⬅ Bosh sahifa</a>
+    </main>
+</body>
+</html>
+
+

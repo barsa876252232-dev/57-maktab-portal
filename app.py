@@ -3,10 +3,18 @@ import os
 import json
 import urllib.request
 import urllib.error
+from pathlib import Path
 
 from flask import (
-    Flask, render_template, request,
-    redirect, url_for, session, jsonify
+    Flask,
+    render_template,
+    request,
+    redirect,
+    url_for,
+    session,
+    jsonify,
+    send_from_directory,
+    abort
 )
 
 
@@ -202,14 +210,159 @@ def matematika_testi(sinf):
     return savollar
 
 
-TESTLAR = {
-    sinf: {
-        "Matematika": matematika_testi(
-            sinf.split("-")[0]
-        )
+
+def fan_testi(bank):
+    return [
+        {
+            "savol": savol,
+            "variantlar": variantlar,
+            "javob": togri
+        }
+        for savol, variantlar, togri in bank
+    ]
+
+
+ONA_TILI_SAVOLLARI = [
+    ("Qaysi so‘z ot turkumiga kiradi?",
+     ["Yugurdi", "Kitob", "Chiroyli", "Tez"], 1),
+
+    ("Sifat nimani bildiradi?",
+     ["Harakatni", "Miqdorni", "Belgini", "Shaxsni"], 2),
+
+    ("Qaysi so‘z fe'l hisoblanadi?",
+     ["O‘qidi", "Daftar", "Yashil", "Besh"], 0),
+
+    ("Qaysi biri olmosh?",
+     ["Maktab", "Chiroyli", "Yozmoq", "Men"], 3),
+
+    ("Qaysi so‘z ravish?",
+     ["Kitob", "Tez", "Oq", "O‘quvchi"], 1),
+
+    ("Gapning birinchi so‘zi qanday harf bilan boshlanadi?",
+     ["Bosh harf", "Kichik harf", "Raqam", "Belgilar bilan"], 0),
+
+    ("Gapning bosh bo‘lagi qaysi?",
+     ["Hol", "To‘ldiruvchi", "Ega", "Aniqlovchi"], 2),
+
+    ("Kesim odatda nimani bildiradi?",
+     ["Predmetni", "Eganing harakatini yoki holatini",
+      "Belgini", "Joyni"], 1),
+
+    ("Go‘zal so‘zining sinonimini toping.",
+     ["Yomon", "Katta", "Uzoq", "Chiroyli"], 3),
+
+    ("Baland so‘zining antonimini toping.",
+     ["Past", "Uzun", "Keng", "Yuqori"], 0),
+
+    ("Qaysi so‘z ko‘p ma'noli bo‘lishi mumkin?",
+     ["Daraxt", "Qalam", "Bosh", "Deraza"], 2),
+
+    ("Qaysi biri undosh tovush?",
+     ["A", "B", "O", "E"], 1),
+
+    ("Qaysi biri unli tovush?",
+     ["A", "B", "D", "K"], 0),
+
+    ("Kitob so‘zi nechta bo‘g‘indan iborat?",
+     ["1", "3", "2", "4"], 2),
+
+    ("Qaysi qo‘shimcha so‘z yasovchi?",
+     ["-lar", "-ni", "-da", "-chi"], 3),
+
+    ("Qaysi biri qo‘shma so‘z?",
+     ["Gulzor", "Temiryo‘l", "Kitoblar", "Bolalar"], 1),
+
+    ("Darak gap oxiriga qaysi tinish belgisi qo‘yiladi?",
+     [".", "?", "!", ","], 0),
+
+    ("Undov gap oxiriga qaysi belgi qo‘yiladi?",
+     [".", ",", "!", ":"], 2),
+
+    ("Qaratqich kelishigi qo‘shimchasi qaysi?",
+     ["-ni", "-ga", "-dan", "-ning"], 3),
+
+    ("Tushum kelishigi qo‘shimchasi qaysi?",
+     ["-ning", "-ni", "-ga", "-da"], 1)
+]
+
+
+ADABIYOT_SAVOLLARI = [
+    ("Alisher Navoiy qaysi mashhur asarlar turkumini yaratgan?",
+     ["Boburnoma", "O‘tkan kunlar", "Xamsa", "Shum bola"], 2),
+
+    ("Boburning mashhur memuar asari qaysi?",
+     ["Boburnoma", "Navoiy", "Mehrobdan chayon", "Kecha va kunduz"], 0),
+
+    ("O‘tkan kunlar romanining muallifi kim?",
+     ["Cho‘lpon", "Abdulla Qodiriy", "Oybek", "G‘afur G‘ulom"], 1),
+
+    ("Kecha va kunduz romanini kim yozgan?",
+     ["Oybek", "Hamza", "Abdulla Oripov", "Cho‘lpon"], 3),
+
+    ("Navoiy tarixiy romanining muallifi kim?",
+     ["Oybek", "Bobur", "Cho‘lpon", "Hamza"], 0),
+
+    ("Shum bola asarining muallifi kim?",
+     ["Abdulla Qahhor", "Oybek", "G‘afur G‘ulom", "Cho‘lpon"], 2),
+
+    ("O‘zbegim qasidasining muallifi kim?",
+     ["Erkin Vohidov", "Abdulla Oripov", "Oybek", "Bobur"], 0),
+
+    ("O‘zbekiston she'rining muallifi kim?",
+     ["Cho‘lpon", "Hamza", "Navoiy", "Abdulla Oripov"], 3),
+
+    ("Maqol qaysi ijod turiga mansub?",
+     ["Xalq og‘zaki ijodi", "Ilmiy asar", "Drama", "Roman"], 0),
+
+    ("Masallarda ko‘pincha qaysi obrazlardan foydalaniladi?",
+     ["Faqat tarixiy shaxslar", "Faqat bolalar",
+      "Hayvonlar", "Faqat olimlar"], 2),
+
+    ("Ruboiy necha misradan iborat?",
+     ["2", "4", "6", "8"], 1),
+
+    ("G‘azal qanday janr?",
+     ["Drama", "Roman", "Hikoya", "Lirik she'riy janr"], 3),
+
+    ("Doston qanday asar?",
+     ["Yirik she'riy asar", "Lug‘at", "Maqola", "Xat"], 0),
+
+    ("Maqolning asosiy xususiyati nima?",
+     ["Faqat kulgi", "Faqat tasvir",
+      "Qisqa va hikmatli fikr", "Faqat savol"], 2),
+
+    ("Ertaklarda ko‘pincha qanday voqealar uchraydi?",
+     ["Faqat ilmiy tajribalar", "Sehrli va xayoliy voqealar",
+      "Faqat yangiliklar", "Faqat qonunlar"], 1),
+
+    ("Drama asari asosan qayerda namoyish etiladi?",
+     ["Kutubxonada", "Muzeyda", "Laboratoriyada", "Sahnada"], 3),
+
+    ("Hikoya qanday janr?",
+     ["Kichik nasriy asar", "Lirik she'r", "Doston", "Qasida"], 0),
+
+    ("Roman qanday janr?",
+     ["Maqol", "Topishmoq", "Yirik nasriy asar", "Ruboiy"], 2),
+
+    ("Zaharli hayot asarining muallifi kim?",
+     ["Oybek", "Hamza Hakimzoda Niyoziy",
+      "Bobur", "Abdulla Oripov"], 1),
+
+    ("Alpomish qanday asar?",
+     ["Roman", "Hikoya", "Drama", "Xalq dostoni"], 3)
+]
+
+
+TESTLAR = {}
+
+for sinf in SINF_NOMLARI:
+    raqam = sinf.split("-")[0]
+
+    TESTLAR[sinf] = {
+        "Matematika": matematika_testi(raqam),
+        "Ona tili": fan_testi(ONA_TILI_SAVOLLARI),
+        "Adabiyot": fan_testi(ADABIYOT_SAVOLLARI)
     }
-    for sinf in SINF_NOMLARI
-}
 
 
 # ==========================================
@@ -504,6 +657,45 @@ def ai_tarixni_tozalash():
         "ok": True,
         "message": "Suhbat tarixi tozalandi."
     })
+# ================= ELEKTRON KUTUBXONA =================
+
+@app.route("/kutubxona")
+def kutubxona():
+    return render_template("kutubxona.html")
+
+
+@app.route("/kutubxona/<int:sinf>")
+def kutubxona_sinf(sinf):
+    if sinf < 5 or sinf > 11:
+        abort(404)
+
+    papka = Path(app.root_path) / "static" / "darsliklar" / f"{sinf}-sinf"
+    papka.mkdir(parents=True, exist_ok=True)
+
+    pdf_fayllar = sorted(
+        fayl.name for fayl in papka.iterdir()
+        if fayl.is_file() and fayl.suffix.lower() == ".pdf"
+    )
+
+    return render_template(
+        "kutubxona_sinf.html",
+        sinf=sinf,
+        pdf_fayllar=pdf_fayllar
+    )
+
+
+@app.route("/kutubxona-pdf/<int:sinf>/<path:fayl>")
+def kutubxona_pdf(sinf, fayl):
+    if sinf < 5 or sinf > 11 or Path(fayl).name != fayl:
+        abort(404)
+
+    papka = Path(app.root_path) / "static" / "darsliklar" / f"{sinf}-sinf"
+
+    return send_from_directory(
+        papka,
+        fayl,
+        as_attachment=True
+    )
 
 
 # ==========================================

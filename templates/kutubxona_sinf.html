@@ -1,0 +1,45 @@
+
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ sinf }}-sinf kutubxonasi | 57BOYSUN</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .library { max-width: 1000px; margin: 35px auto; padding: 20px; }
+        .heading { padding: 28px; border-radius: 18px; background: linear-gradient(135deg,#102a43,#176b87); color: white; }
+        .book { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 18px; margin: 12px 0; border-radius: 12px; background: rgba(100,150,190,.12); }
+        .download { padding: 10px 16px; border-radius: 9px; background: #176b87; color: white; text-decoration: none; white-space: nowrap; }
+        .empty { padding: 25px; margin-top: 20px; border-radius: 12px; background: rgba(100,150,190,.12); }
+        @media(max-width:500px) { .book { align-items:flex-start; flex-direction:column; } }
+    </style>
+</head>
+<body>
+    <main class="library">
+        <section class="heading">
+            <h1>📚 {{ sinf }}-sinf darsliklari</h1>
+            <p>57-maktab elektron kutubxonasi</p>
+        </section>
+
+        <h2>PDF darsliklar</h2>
+
+        {% if pdf_fayllar %}
+            {% for fayl in pdf_fayllar %}
+            <div class="book">
+                <strong>📕 {{ fayl }}</strong>
+                <a class="download" href="{{ url_for('kutubxona_pdf', sinf=sinf, fayl=fayl) }}">Yuklab olish</a>
+            </div>
+            {% endfor %}
+        {% else %}
+            <div class="empty">
+                <h3>📂 Hozircha darsliklar mavjud emas</h3>
+                <p>Bu sinf uchun PDF darsliklar tez orada joylanadi.</p>
+            </div>
+        {% endif %}
+
+        <a href="{{ url_for('kutubxona') }}">⬅ Sinflar ro‘yxati</a>
+    </main>
+</body>
+</html>
+
