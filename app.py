@@ -1,8 +1,32 @@
 
-from flask import Flask, render_template, request, redirect, url_for, session
+import os
+import json
+import urllib.request
+import urllib.error
+
+from flask import (
+    Flask, render_template, request,
+    redirect, url_for, session, jsonify
+)
+
+
+# ==========================================
+# 57BOYSUN MAKTAB PORTALI
+# ==========================================
 
 app = Flask(__name__)
-app.secret_key = "boysun57_test_portal_2026"
+
+app.secret_key = os.environ.get(
+    "SECRET_KEY",
+    "boysun57_local_development_key"
+)
+
+app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
+
+
+# ==========================================
+# SINFLAR
+# ==========================================
 
 SINF_NOMLARI = [
     "5-A", "5-B",
@@ -13,6 +37,10 @@ SINF_NOMLARI = [
     "10-A", "11-A"
 ]
 
+
+# ==========================================
+# MATEMATIKA TESTLARI
+# ==========================================
 
 def savol_yarat(matn, javob, tartib):
     variantlar = [
@@ -72,7 +100,10 @@ def matematika_testi(sinf):
 
             else:
                 a, b = 5 + n, 3 + n % 4
-                matn = f"Tomonlari {a} sm va {b} sm bo‘lgan to‘g‘ri to‘rtburchak perimetrini toping."
+                matn = (
+                    f"Tomonlari {a} sm va {b} sm bo‘lgan "
+                    "to‘g‘ri to‘rtburchak perimetrini toping."
+                )
                 javob = 2 * (a + b)
 
         elif sinf == 6:
@@ -144,7 +175,10 @@ def matematika_testi(sinf):
             b = -(x1 + x2)
             c = x1 * x2
             d = b*b - 4*c
-            matn = f"x² + ({b})x + {c} = 0 tenglamaning diskriminantini toping."
+            matn = (
+                f"x² + ({b})x + {c} = 0 "
+                "tenglamaning diskriminantini toping."
+            )
             javob = d
 
         elif sinf == 10:
@@ -161,38 +195,63 @@ def matematika_testi(sinf):
             matn = f"f(x) = {a}x² + {b}x. f'({x}) ni toping."
             javob = 2*a*x + b
 
-        savollar.append(savol_yarat(matn, javob, i))
+        savollar.append(
+            savol_yarat(matn, javob, i)
+        )
 
     return savollar
 
 
 TESTLAR = {
     sinf: {
-        "Matematika": matematika_testi(sinf.split("-")[0])
+        "Matematika": matematika_testi(
+            sinf.split("-")[0]
+        )
     }
     for sinf in SINF_NOMLARI
 }
 
 
-# ONLINE TEST — sinf tanlash
+# ==========================================
+# BOSH SAHIFA
+# ==========================================
+
 @app.route("/")
 def bosh_sahifa():
     return render_template("index.html")
 
+
+# ==========================================
+# MAKTAB HAQIDA
+# ==========================================
 
 @app.route("/haqida")
 def maktab_haqida():
     return render_template("haqida.html")
 
 
+# ==========================================
+# YANGILIKLAR
+# ==========================================
+
 @app.route("/yangiliklar")
 def yangiliklar():
     return render_template("yangiliklar.html")
 
 
+# ==========================================
+# BOG'LANISH
+# ==========================================
+
 @app.route("/boglanish")
 def boglanish():
     return render_template("boglanish.html")
+
+
+# ==========================================
+# ONLINE TESTLAR
+# ==========================================
+
 @app.route("/testlar")
 def testlar():
     return render_template(
@@ -202,7 +261,6 @@ def testlar():
     )
 
 
-# ONLINE TEST — fan tanlash
 @app.route("/testlar/<sinf>")
 def fan_tanlash(sinf):
     if sinf not in SINF_NOMLARI:
@@ -218,8 +276,10 @@ def fan_tanlash(sinf):
     )
 
 
-# ONLINE TEST — savollar
-@app.route("/test/<sinf>/<fan>", methods=["GET", "POST"])
+@app.route(
+    "/test/<sinf>/<fan>",
+    methods=["GET", "POST"]
+)
 def test_ishlash(sinf, fan):
     if sinf not in TESTLAR or fan not in TESTLAR[sinf]:
         return redirect(url_for("testlar"))
@@ -265,6 +325,211 @@ def test_ishlash(sinf, fan):
     )
 
 
+# ==========================================
+# AI YORDAMCHI SAHIFASI
+# ==========================================
+
+@app.route("/ai")
+def ai_yordamchi():
+    return render_template("ai.html")
+
+
+# ==========================================
+# GEMINI AI API
+# ==========================================
+
+@app.route("/api/ai", methods=["POST"])
+def ai_javob():
+
+    api_key = os.environ.get("GEMINI_API_KEY")
+
+    if not api_key:
+        return jsonify({
+            "error": "Gemini API kaliti sozlanmagan."
+        }), 503
+
+    data = request.get_json(silent=True) or {}
+    savol = str(data.get("message", "")).strip()
+
+    if not savol:
+        return jsonify({
+            "error": "Iltimos, savolingizni yozing."
+        }), 400
+
+    if len(savol) > 2000:
+        return jsonify({
+            "error": "Savol 2000 belgidan oshmasligi kerak."
+        }), 400
+
+    tarix = session.get("ai_history", [])
+
+    tarix.append({
+        "role": "user",
+        "parts": [{"text": savol}]
+    })
+
+    tarix = tarix[-12:]
+
+    payload = {
+        "systemInstruction": {
+            "parts": [{
+                "text": (
+                    "Sen 57BOYSUN maktab portalining AI yordamchisisan. "
+                    "O'quvchilar va o'qituvchilarga o'zbek tilida "
+                    "tushunarli, odobli va foydali javob ber. "
+                    "Matematika, fanlar, IT va umumiy bilimlarda "
+                    "yordam ber. Savollarga imkon qadar aniq javob ber. "
+                    "Bilmagan ma'lumotingni to'qib chiqarmagin."
+                )
+            }]
+        },
+        "contents": tarix,
+        "generationConfig": {
+            "temperature": 0.7,
+            "maxOutputTokens": 1024
+        }
+    }
+
+    model = os.environ.get(
+        "GEMINI_MODEL",
+        "gemini-flash-lite-latest"
+    )
+
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        + model
+        + ":generateContent"
+    )
+
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key
+        },
+        method="POST"
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=35) as response:
+            natija = json.loads(
+                response.read().decode("utf-8")
+            )
+
+        candidates = natija.get("candidates", [])
+
+        if not candidates:
+            return jsonify({
+                "error": "AI hozir javob bera olmadi. Qayta urinib ko'ring."
+            }), 502
+
+        javob = (
+            candidates[0]
+            .get("content", {})
+            .get("parts", [{}])[0]
+            .get("text", "")
+        )
+
+        if not javob:
+            return jsonify({
+                "error": "AI bo'sh javob qaytardi."
+            }), 502
+
+        tarix.append({
+            "role": "model",
+            "parts": [{"text": javob}]
+        })
+
+        session["ai_history"] = tarix[-12:]
+
+        return jsonify({
+            "reply": javob
+        })
+
+    except urllib.error.HTTPError as e:
+        xabar = e.read().decode(
+            "utf-8",
+            errors="replace"
+        )
+
+        print(
+            "GEMINI HTTP XATOSI:",
+            e.code,
+            xabar,
+            flush=True
+        )
+
+        if e.code == 429:
+            return jsonify({
+                "error": "AI so'rovlar limiti vaqtincha tugadi. Keyinroq urinib ko'ring."
+            }), 429
+
+        return jsonify({
+            "error": "Gemini xizmatida xatolik yuz berdi."
+        }), 502
+
+    except urllib.error.URLError as e:
+        print(
+            "GEMINI ULANISH XATOSI:",
+            repr(e),
+            flush=True
+        )
+
+        return jsonify({
+            "error": "Internet yoki Gemini serveriga ulanishda muammo."
+        }), 504
+
+    except Exception as e:
+        print(
+            "GEMINI XATOSI:",
+            repr(e),
+            flush=True
+        )
+
+        return jsonify({
+            "error": "AI javobini olishda xatolik yuz berdi."
+        }), 500
+
+
+# ==========================================
+# AI SUHBAT TARIXINI TOZALASH
+# ==========================================
+
+@app.route("/api/ai/clear", methods=["POST"])
+def ai_tarixni_tozalash():
+    session.pop("ai_history", None)
+
+    return jsonify({
+        "ok": True,
+        "message": "Suhbat tarixi tozalandi."
+    })
+
+
+# ==========================================
+# XATOLIK SAHIFALARI
+# ==========================================
+
+@app.errorhandler(404)
+def sahifa_topilmadi(error):
+    return "Sahifa topilmadi (404)", 404
+
+
+@app.errorhandler(413)
+def fayl_hajmi_xatosi(error):
+    return jsonify({
+        "error": "So'rov hajmi juda katta."
+    }), 413
+
+
+# ==========================================
+# SERVERNI ISHGA TUSHIRISH
+# ==========================================
+
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    app.run(
+        host="0.0.0.0",
+        port=5000,
+        debug=False
+    )
 

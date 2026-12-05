@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>57BOYSUN AI yordamchi</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #0b1220;
+            color: white;
+        }
+        header {
+            padding: 18px;
+            background: #111c31;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        header a { color: #60a5fa; text-decoration: none; }
+        main {
+            max-width: 850px;
+            margin: 25px auto;
+            padding: 15px;
+        }
+        h2 { color: #60a5fa; }
+        #chat {
+            height: 60vh;
+            min-height: 350px;
+            overflow-y: auto;
+            background: #111c31;
+            border: 1px solid #263750;
+            border-radius: 14px;
+            padding: 15px;
+        }
+        .message {
+            padding: 12px;
+            margin: 10px 0;
+            border-radius: 12px;
+            line-height: 1.5;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+        .user { background: #164e85; margin-left: 12%; }
+        .ai { background: #263750; margin-right: 12%; }
+        .controls { display: flex; gap: 8px; margin-top: 12px; }
+        textarea {
+            flex: 1;
+            min-width: 0;
+            padding: 13px;
+            border-radius: 10px;
+            border: 1px solid #38516f;
+            background: #111c31;
+            color: white;
+            resize: vertical;
+        }
+        button {
+            padding: 12px 16px;
+            border: 0;
+            border-radius: 10px;
+            background: #2563eb;
+            color: white;
+            cursor: pointer;
+        }
+        button:disabled { opacity: .5; }
+        #clear { background: #475569; margin-top: 10px; }
+        @media(max-width:500px) {
+            .controls { flex-direction: column; }
+            .user, .ai { margin-left: 0; margin-right: 0; }
+        }
+    </style>
+</head>
+<body>
+<header>
+    <strong>57BOYSUN AI</strong>
+    <a href="/">← Bosh sahifa</a>
+</header>
+
+<main>
+    <h2>🤖 Sun’iy intellekt yordamchisi</h2>
+    <p>Savolingizni yozing. AI yordamchi javob beradi.</p>
+
+    <div id="chat">
+        <div class="message ai">Assalomu alaykum! Men 57BOYSUN AI yordamchisiman. Sizga qanday yordam bera olaman?</div>
+    </div>
+
+    <div class="controls">
+        <textarea id="question" rows="2" maxlength="2000"
+            placeholder="Savolingizni yozing..."></textarea>
+        <button id="send" onclick="sendMessage()">Yuborish</button>
+    </div>
+
+    <button id="clear" onclick="clearChat()">Suhbatni tozalash</button>
+</main>
+
+<script>
+const chat = document.getElementById("chat");
+const question = document.getElementById("question");
+const sendButton = document.getElementById("send");
+
+function addMessage(text, type) {
+    const div = document.createElement("div");
+    div.className = "message " + type;
+    div.textContent = text;
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight;
+}
+
+async function sendMessage() {
+    const text = question.value.trim();
+    if (!text || sendButton.disabled) return;
+
+    addMessage(text, "user");
+    question.value = "";
+    sendButton.disabled = true;
+    sendButton.textContent = "Kutib turing...";
+
+    try {
+        const response = await fetch("/api/ai", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({message: text})
+        });
+
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Xatolik yuz berdi");
+
+        addMessage(data.reply, "ai");
+    } catch (error) {
+        addMessage("Xatolik: " + error.message, "ai");
+    } finally {
+        sendButton.disabled = false;
+        sendButton.textContent = "Yuborish";
+    }
+}
+
+async function clearChat() {
+    try {
+        const response = await fetch("/api/ai/clear", {method: "POST"});
+        if (!response.ok) throw new Error("Tozalash amalga oshmadi");
+        chat.innerHTML = "";
+        addMessage("Suhbat tozalandi. Yangi savol berishingiz mumkin.", "ai");
+    } catch (error) {
+        addMessage("Xatolik: " + error.message, "ai");
+    }
+}
+
+question.addEventListener("keydown", function(event) {
+    if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        sendMessage();
+    }
+});
+</script>
+</body>
+</html>
