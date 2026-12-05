@@ -1,23 +1,138 @@
 
-<!
 <!DOCTYPE html>
 <html lang="uz">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>57BOYSUN | Raqamli ta’lim portali</title>    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <meta name="theme-color" content="#07152e">
+    <meta name="description" content="Boysun tumani 57-sonli umumta'lim maktabining 57BOYSUN raqamli ta'lim portali">
+    <title>57BOYSUN | Raqamli ta'lim portali</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+
     <style>
         html { scroll-behavior: smooth; }
-        section { scroll-margin-top: 20px; }
-        .section-title { margin-bottom: 22px; }
-        .news { margin-bottom: 18px; }
+        body { margin: 0; }
+        a { text-decoration: none; }
+
+        .hero {
+            text-align: center;
+            padding: 90px 20px;
+        }
+
+        .hero h1 {
+            font-size: clamp(32px, 6vw, 58px);
+            margin-bottom: 15px;
+        }
+
+        .hero p {
+            max-width: 700px;
+            margin: 0 auto 25px;
+            line-height: 1.8;
+        }
+
+        .hero-buttons {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 25px;
+        }
+
+        .ai-button {
+            display: inline-block;
+            padding: 14px 25px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #2563eb, #7c3aed);
+            color: white;
+            font-weight: bold;
+            transition: .2s;
+        }
+
+        .ai-button:hover {
+            transform: translateY(-3px);
+            filter: brightness(1.12);
+        }
+
+        .portal-section {
+            margin: 45px 0;
+            scroll-margin-top: 25px;
+        }
+
+        .portal-section h2 {
+            margin-bottom: 22px;
+        }
+
+        .portal-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 18px;
+        }
+
+        .portal-card {
+            padding: 24px;
+            border-radius: 16px;
+            transition: .2s;
+        }
+
+        .portal-card:hover {
+            transform: translateY(-4px);
+        }
+
+        .portal-card h3 { margin-top: 0; }
+
+        .portal-card p { line-height: 1.7; }
+
+        .portal-link {
+            display: inline-block;
+            margin-top: 10px;
+            font-weight: bold;
+        }
+
+        .main-ai {
+            text-align: center;
+            padding: 35px 20px;
+            border-radius: 18px;
+        }
+
+        .main-ai h2 { margin-bottom: 12px; }
+
+        .main-ai p {
+            line-height: 1.7;
+            margin-bottom: 22px;
+        }
+
+        footer {
+            text-align: center;
+            padding: 25px 15px;
+        }
+
+        nav {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 12px;
+        }
+
+        nav a { padding: 7px 4px; }
+
+        @media(max-width: 600px) {
+            .hero { padding: 60px 15px; }
+            nav { gap: 8px; }
+            nav a { font-size: 13px; }
+        }
     </style>
 </head>
+
 <body>
 
 <header>
-    <div class="brand">57BOYSUN <span>RAQAMLI TA’LIM PORTALI</span></div>
-    <p>Rasmiy ta’lim portali</p>
+    <div class="brand">
+        57BOYSUN
+        <span>RAQAMLI TA'LIM PORTALI</span>
+    </div>
+
+    <p>Boysun tumani 57-sonli umumta'lim maktabi</p>
 
     <nav>
         <a href="#home">Bosh sahifa</a>
@@ -25,36 +140,48 @@
         <a href="#about">Maktab haqida</a>
         <a href="#features">Imkoniyatlar</a>
         <a href="#news">Yangiliklar</a>
-        <a href="#schedule">Dars jadvali</a>
-        <a href="#ai">AI yordamchi</a>
-        <a href="#tests">Online test</a>
-        <a href="#contact">Bog‘lanish</a>
+        <a href="/ai">🤖 AI yordamchi</a>
+        <a href="/testlar">Online test</a>
+        <a href="#contact">Bog'lanish</a>
     </nav>
 </header>
 
 <section class="hero" id="home">
     <h1>Kelajak sari bilim bilan!</h1>
-    <p>Boysun tumani 57-sonli umumta’lim maktabining rasmiy ta’lim portaliga xush kelibsiz.</p>
-    <a href="#about" class="btn">Maktab haqida</a>
+
+    <p>
+        57BOYSUN — bilim, innovatsiya va zamonaviy texnologiyalar
+        birlashgan raqamli ta'lim portali.
+    </p>
+
+    <div class="hero-buttons">
+        <a href="/ai" class="ai-button">🤖 AI yordamchi</a>
+        <a href="/testlar" class="btn">📝 Testlarni boshlash</a>
+        <a href="#about" class="btn">🏫 Maktab haqida</a>
+    </div>
 </section>
 
 <main>
 
-    <section id="statistics">
+    <section class="portal-section" id="statistics">
         <h2 class="section-title">📊 Maktab statistikasi</h2>
+
         <div class="stats">
             <div class="stat-card">
                 <h2>400+</h2>
-                <p>O‘quvchilar</p>
+                <p>O'quvchilar</p>
             </div>
+
             <div class="stat-card">
                 <h2>11</h2>
                 <p>Sinf</p>
             </div>
+
             <div class="stat-card">
                 <h2>57</h2>
                 <p>Maktab raqami</p>
             </div>
+
             <div class="stat-card">
                 <h2>IT</h2>
                 <p>Zamonaviy texnologiyalar</p>
@@ -62,121 +189,134 @@
         </div>
     </section>
 
-    <br><br>
-
-    <section id="about">
+    <section class="portal-section" id="about">
         <h2 class="section-title">🏫 Maktab haqida</h2>
+
         <div class="card">
             <h3>57BOYSUN</h3>
-            <p>Boysun tumani 57-sonli umumta’lim maktabi — bilim, tarbiya va zamonaviy texnologiyalar maskani.</p>
-            <br>
-            <h3>Maqsadimiz</h3>
-            <p>Bilimli, mustaqil fikrlaydigan va zamonaviy texnologiyalarni egallagan yoshlarni tarbiyalash.</p>
+
+            <p>
+                Boysun tumani 57-sonli umumta'lim maktabi —
+                bilim, tarbiya va zamonaviy texnologiyalar maskani.
+            </p>
+
+            <h3>Bizning maqsadimiz</h3>
+
+            <p>
+                Bilimli, mustaqil fikrlaydigan, ijodkor va
+                zamonaviy texnologiyalarni egallagan yoshlarni
+                tarbiyalash.
+            </p>
         </div>
     </section>
 
-    <br><br>
-
-    <section id="features">
+    <section class="portal-section" id="features">
         <h2 class="section-title">🚀 Portal imkoniyatlari</h2>
-        <div class="cards">
-            <div class="card">
-                <h3>📚 Elektron dars jadvali</h3>
-                <p>Sinflar bo‘yicha dars jadvalini ko‘rish.</p>
-            </div>
-            <div class="card">
+
+        <div class="portal-cards">
+
+            <div class="card portal-card">
                 <h3>🤖 AI yordamchi</h3>
-                <p>Sun’iy intellekt orqali savollarga javob olish.</p>
+                <p>Sun'iy intellekt bilan savollarga javob oling.</p>
+                <a href="/ai" class="portal-link">AI bilan suhbat →</a>
             </div>
-            <div class="card">
+
+            <div class="card portal-card">
                 <h3>📝 Online testlar</h3>
-                <p>Bilimlarni interaktiv testlar orqali tekshirish.</p>
+                <p>Fanlar bo'yicha bilimingizni tekshiring.</p>
+                <a href="/testlar" class="portal-link">Testni boshlash →</a>
             </div>
-            <div class="card">
-                <h3>📖 Elektron kutubxona</h3>
-                <p>O‘quv materiallari va foydali manbalar.</p>
+
+            <div class="card portal-card">
+                <h3>📚 Elektron kutubxona</h3>
+                <p>O'quv materiallari va foydali manbalar.</p>
             </div>
-            <div class="card">
+
+            <div class="card portal-card">
                 <h3>🏆 Yutuqlar</h3>
-                <p>O‘quvchilar erishgan natijalar va yutuqlar.</p>
+                <p>O'quvchilar erishgan natijalar va yutuqlar.</p>
             </div>
-            <div class="card">
-                <h3>📢 E’lonlar</h3>
+
+            <div class="card portal-card">
+                <h3>📢 E'lonlar</h3>
                 <p>Maktabdagi muhim yangilik va xabarlar.</p>
             </div>
+
+            <div class="card portal-card">
+                <h3>💻 Raqamli ta'lim</h3>
+                <p>Zamonaviy texnologiyalar va raqamli imkoniyatlar.</p>
+            </div>
+
         </div>
     </section>
 
-    <br><br>
+    <section class="portal-section" id="ai">
+        <div class="card main-ai">
+            <h2>🤖 57BOYSUN AI yordamchi</h2>
 
-    <section id="news">
+            <p>
+                Darslar, fanlar, informatika va boshqa mavzularda
+                savollaringizni bering. Sun'iy intellekt yordam beradi.
+            </p>
+
+            <a href="/ai" class="ai-button">
+                AI yordamchini ishga tushirish
+            </a>
+        </div>
+    </section>
+
+    <section class="portal-section" id="tests">
+        <h2 class="section-title">📝 Online testlar</h2>
+
+        <div class="card">
+            <h3>Bilimingizni sinab ko'ring!</h3>
+
+            <p>
+                Sinfingiz va faningizni tanlang.
+                Savollarga javob berib, natijangizni bilib oling.
+            </p>
+
+            <a href="/testlar" class="btn">
+                🚀 Testni boshlash
+            </a>
+        </div>
+    </section>
+
+    <section class="portal-section" id="news">
         <h2 class="section-title">📢 Maktab yangiliklari</h2>
-        <div class="news">
-            <h3>💻 IT va sun’iy intellekt</h3>
-            <p>Maktabda axborot texnologiyalari va sun’iy intellekt bo‘yicha yangi tashabbuslar rivojlantirilmoqda.</p>
-        </div>
-        <div class="news">
-            <h3>📚 Ta’lim yangiliklari</h3>
-            <p>Maktabdagi tadbirlar, tanlovlar va muhim e’lonlar shu bo‘limda joylashtiriladi.</p>
+
+        <div class="portal-cards">
+            <div class="card portal-card">
+                <h3>💻 IT va sun'iy intellekt</h3>
+                <p>
+                    Maktabda axborot texnologiyalari va sun'iy
+                    intellekt bo'yicha yangi tashabbuslar.
+                </p>
+            </div>
+
+            <div class="card portal-card">
+                <h3>📚 Ta'lim yangiliklari</h3>
+                <p>
+                    Maktabdagi tadbirlar, tanlovlar va muhim e'lonlar.
+                </p>
+            </div>
         </div>
     </section>
 
-    <br><br>
+    <section class="portal-section" id="contact">
+        <h2 class="section-title">📞 Bog'lanish</h2>
 
-    <section id="schedule">
-        <h2 class="section-title">📚 Dars jadvali</h2>
         <div class="card">
-            <p>1–11-sinflar uchun dars jadvallari shu bo‘limda joylashtiriladi.</p>
-        </div>
-    </section>
-
-    <br><br>
-
-    <section id="ai">
-        <h2 class="section-title">🤖 AI yordamchi</h2>
-        <div class="card">
-            <p>Sun’iy intellekt yordamida savollarga javob olish imkoniyati.</p>
-            <p>AI yordamchi keyingi bosqichda ulanadi.</p>
-        </div>
-    </section>
-
-    <br><br>
-
-<section id="tests">
-    <h2 class="section-title">📝 Online testlar</h2>
-
-    <div class="card">
-        <h3>Bilimingizni sinab ko‘ring!</h3>
-
-        <p>
-            Sinfingiz va faningizni tanlang.
-            20 ta savolga javob berib, natijangizni bilib oling.
-        </p>
-
-        <a href="/testlar" class="btn">
-            🚀 Testni boshlash
-        </a>
-    </div>
-</section>        <div class="card">
-            <p>Fanlar va sinflar bo‘yicha interaktiv testlar keyingi bosqichda qo‘shiladi.</p>
-        </div>
-    </section>
-
-    <br><br>
-
-    <section id="contact">
-        <h2 class="section-title">📞 Bog‘lanish</h2>
-        <div class="card">
-            <p><b>Maktab:</b> Boysun tumani 57-sonli umumta’lim maktabi</p>
+            <p><b>Maktab:</b> Boysun tumani 57-sonli umumta'lim maktabi</p>
             <p><b>Telegram:</b> @temurbekabdusalimov</p>
-            <p><b>Yo‘nalish:</b> IT va sun’iy intellekt</p>
+            <p><b>Yo'nalish:</b> IT va sun'iy intellekt</p>
         </div>
     </section>
 
 </main>
 
 <footer>
-    © 2026 57BOYSUN
+    <b>© 2026 57BOYSUN</b>
     <p>Bilim — kelajak poydevori!</p>
 </footer>
 
