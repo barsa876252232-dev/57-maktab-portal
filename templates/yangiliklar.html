@@ -5,6 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Yangiliklar | 57BOYSUN</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .news { margin: 22px auto; padding: 22px; max-width: 900px; }
+        .news-date { color: #777; font-size: 14px; }
+        .news-text { white-space: pre-line; overflow-wrap: anywhere; }
+        .news-media { display: block; max-width: 100%; max-height: 520px;
+                      margin-top: 15px; border-radius: 12px; }
+        .news video { width: 100%; max-height: 520px; }
+        .news audio { width: 100%; margin-top: 12px; }
+        .news-file { display: inline-block; margin-top: 12px; }
+        .news-status { max-width: 900px; margin: 20px auto; padding: 15px; }
+    </style>
 </head>
 <body>
 
@@ -21,22 +32,57 @@
 
 <section class="hero">
     <h1>Maktab yangiliklari</h1>
-    <p>57-maktab hayotidagi muhim voqealar va e’lonlar.</p>
+    <p>57-maktab rasmiy Telegram kanalidagi yangiliklar.</p>
 </section>
 
 <main>
-    <div class="news">
-        <p>25-noyabr, 2026</p>
-        <h2>💻 Kompyuterda matn terish mahorati</h2>
-        <p>O‘quvchilar o‘rtasida kompyuterda matn terish mahorati tanlovi tashkil etiladi.</p>
-        <p><b>Vaqt:</b> 11:00–12:00</p>
-        <p><b>Manzil:</b> Maktab kompyuter xonasi</p>
-    </div>
+    {% if news_error %}
+        <div class="news-status">
+            <p>{{ news_error }}</p>
+        </div>
+    {% endif %}
 
-    <div class="news">
-        <h2>📢 Yangi loyihalar</h2>
-        <p>57-maktabda axborot texnologiyalari va sun’iy intellekt yo‘nalishida yangi tashabbuslar amalga oshirilmoqda.</p>
-    </div>
+    {% if posts %}
+        {% for post in posts %}
+            <article class="news">
+                <p class="news-date">{{ post.date_label }}</p>
+
+                {% if post.post_text %}
+                    <p class="news-text">{{ post.post_text }}</p>
+                {% endif %}
+
+                {% if post.media_type == "photo" %}
+                    <img class="news-media"
+                         src="{{ post.media_url }}"
+                         alt="Maktab yangiligi"
+                         loading="lazy">
+
+                {% elif post.media_type in ["video", "animation", "video_note"] %}
+                    <video class="news-media" controls preload="metadata">
+                        <source src="{{ post.media_url }}">
+                        Brauzeringiz videoni qo‘llab-quvvatlamaydi.
+                    </video>
+
+                {% elif post.media_type in ["audio", "voice"] %}
+                    <audio controls preload="none">
+                        <source src="{{ post.media_url }}">
+                    </audio>
+
+                {% elif post.media_type == "document" %}
+                    <a class="news-file"
+                       href="{{ post.media_url }}"
+                       target="_blank"
+                       rel="noopener">
+                        📎 {{ post.file_name or "Faylni ochish" }}
+                    </a>
+                {% endif %}
+            </article>
+        {% endfor %}
+    {% elif not news_error %}
+        <div class="news-status">
+            <p>Hozircha yangi xabarlar mavjud emas.</p>
+        </div>
+    {% endif %}
 </main>
 
 <footer>

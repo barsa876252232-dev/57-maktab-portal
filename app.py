@@ -4,6 +4,7 @@ import json
 import urllib.request
 import urllib.error
 from pathlib import Path
+from datetime import datetime, timezone, timedelta
 
 from flask import (
     Flask,
@@ -14,7 +15,8 @@ from flask import (
     session,
     jsonify,
     send_from_directory,
-    abort
+    abort,
+    Response
 )
 
 
@@ -387,9 +389,78 @@ def maktab_haqida():
 # YANGILIKLAR
 # ==========================================
 
+NEWS_BOT_API = os.environ.get(
+    "BOT_API_URL",
+    "https://five7-maktab-bot-1.onrender.com"
+).rstrip("/")
+NEWS_API_SECRET = os.environ.get("NEWS_API_SECRET", "")
+
+
 @app.route("/yangiliklar")
 def yangiliklar():
-    return render_template("yangiliklar.html")
+    posts = []
+    news_error = None
+
+    if not NEWS_API_SECRET:
+        news_error = "Yangiliklar xizmati hali sozlanmagan."
+    else:
+        try:
+            req = urllib.request.Request(
+                NEWS_BOT_API + "/api/portal/news?limit=50",
+                headers={"X-News-Secret": NEWS_API_SECRET}
+            )
+            with urllib.request.urlopen(req, timeout=40) as response:
+                data = json.loads(response.read().decode("utf-8"))
+
+            posts = data.get("posts", [])
+
+            for post in posts:
+                sana = datetime.fromtimestamp(
+                    int(post["post_date"]),
+                    timezone.utc
+                ).astimezone(timezone(timedelta(hours=5)))
+                post["date_label"] = sana.strftime("%d.%m.%Y — %H:%M")
+                post["media_url"] = (
+                    url_for("yangilik_media", message_id=post["message_id"])
+                    if post.get("media_type") else None
+                )
+
+        except Exception:
+            app.logger.exception("Telegram yangiliklarini olishda xato")
+            news_error = "Yangiliklarni yuklashda vaqtinchalik xatolik yuz berdi."
+
+    return render_template(
+        "yangiliklar.html",
+        posts=posts,
+        news_error=news_error
+    )
+
+
+@app.route("/yangiliklar/media/<int:message_id>")
+def yangilik_media(message_id):
+    if not NEWS_API_SECRET:
+        abort(503)
+
+    try:
+        req = urllib.request.Request(
+            NEWS_BOT_API + f"/api/portal/media/{message_id}",
+            headers={"X-News-Secret": NEWS_API_SECRET}
+        )
+        with urllib.request.urlopen(req, timeout=60) as response:
+            content = response.read()
+            content_type = response.headers.get_content_type()
+
+        return Response(
+            content,
+            content_type=content_type,
+            headers={"Cache-Control": "public, max-age=300"}
+        )
+
+    except urllib.error.HTTPError as error:
+        abort(error.code if 400 <= error.code <= 599 else 502)
+    except Exception:
+        app.logger.exception("Yangilik media faylini olishda xato")
+        abort(502)
 
 
 # ==========================================
