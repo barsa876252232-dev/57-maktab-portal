@@ -796,3 +796,7 @@ if __name__ == "__main__":
         debug=False
     )
 
+
+@app.route("/shaxmat")
+def shaxmat():
+    return render_template("shaxmat.html")

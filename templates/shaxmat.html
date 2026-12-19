@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>57BOYSUN — Shaxmat</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101827;color:white;font-family:Arial,sans-serif;padding:20px}
+.wrap{max-width:650px;margin:auto;text-align:center}
+h1{color:#55d6be}
+p{color:#cbd5e1}
+.buttons{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:20px 0}
+button{border:0;border-radius:10px;padding:12px 16px;background:#167d70;color:white;font-size:15px;cursor:pointer}
+button:hover{background:#20a58e}
+#board{display:grid;grid-template-columns:repeat(8,1fr);width:min(92vw,520px);margin:20px auto;border:5px solid #263548;border-radius:5px;overflow:hidden}
+.square{aspect-ratio:1;display:flex;align-items:center;justify-content:center;font-size:clamp(25px,7vw,48px);cursor:pointer;position:relative}
+.light{background:#eee4cf;color:#172033}
+.dark{background:#77966b;color:#172033}
+.selected{outline:4px solid #facc15;outline-offset:-4px}
+#status{min-height:28px;color:#facc15;font-weight:bold}
+.back{display:inline-block;margin-top:20px;color:#55d6be;text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>♟️ 57BOYSUN SHAXMAT</h1>
+<p>Shaxmat mahoratingizni sinab ko‘ring!</p>
+<div class="buttons">
+<button onclick="start('ai')">🤖 Kompyuter bilan</button>
+<button onclick="start('friend')">👥 Do‘st bilan</button>
+<button onclick="reset()">🔄 Qayta boshlash</button>
+</div>
+<div id="status">O‘yin turini tanlang.</div>
+<div id="board"></div>
+<a class="back" href="/">← Bosh sahifaga qaytish</a>
+</div>
+<script>
+const pieces={
+w:{k:"♔",q:"♕",r:"♖",b:"♗",n:"♘",p:"♙"},
+b:{k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"}
+};
+let game=new Chess(),mode=null,selected=null,legal=[];
+const board=document.getElementById("board");
+const statusBox=document.getElementById("status");
+function draw(){
+ board.innerHTML="";
+ const rows=game.board();
+ rows.forEach((row,r)=>row.forEach((piece,c)=>{
+  const sq=String.fromCharCode(97+c)+(8-r);
+  const el=document.createElement("div");
+  el.className="square "+((r+c)%2?"dark":"light");
+  if(selected===sq)el.classList.add("selected");
+  el.textContent=piece?pieces[piece.color][piece.type]:"";
+  el.onclick=()=>tap(sq);
+  board.appendChild(el);
+ }));
+ if(game.isCheckmate())statusBox.textContent="Shoh mot! O‘yin tugadi.";
+ else if(game.isDraw())statusBox.textContent="Durrang! O‘yin tugadi.";
+ else statusBox.textContent=(game.turn()==="w"?"Oq":"Qora")+" yuradi"+(game.isCheck()?" — Shohga shoh!":"");
+}
+function start(m){mode=m;game.reset();selected=null;draw();statusBox.textContent=m==="ai"?"Siz oq donalarda o‘ynaysiz.":"Oq donalar boshlaydi."}
+function reset(){if(!mode){start("ai");return}start(mode)}
+function tap(sq){
+ if(!mode){statusBox.textContent="Avval o‘yin turini tanlang.";return}
+ if(game.isGameOver())return;
+ if(mode==="ai"&&game.turn()==="b")return;
+ const piece=game.get(sq);
+ if(selected){
+  const move=game.move({from:selected,to:sq,promotion:"q"});
+  if(move){selected=null;draw();if(mode==="ai"&&!game.isGameOver())setTimeout(aiMove,350);return}
+ }
+ if(piece&&piece.color===game.turn()){
+  selected=sq;draw();
+ }else{selected=null;draw()}
+}
+function aiMove(){
+ if(game.isGameOver())return;
+ const moves=game.moves();
+ if(!moves.length)return;
+ game.move(moves[Math.floor(Math.random()*moves.length)]);
+ draw();
+}
+draw();
+</script>
+</body>
+</html>
