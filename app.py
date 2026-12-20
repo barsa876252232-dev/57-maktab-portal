@@ -6,6 +6,8 @@ import urllib.error
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 
+from flask_socketio import SocketIO, join_room, emit
+
 from flask import (
     Flask,
     render_template,
@@ -32,6 +34,8 @@ app.secret_key = os.environ.get(
 )
 
 app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
+
+socketio = SocketIO(app, async_mode="threading", cors_allowed_origins=[])
 
 
 # ==========================================
@@ -786,17 +790,136 @@ def fayl_hajmi_xatosi(error):
 
 
 # ==========================================
-# SERVERNI ISHGA TUSHIRISH
+# SHAXMAT SAHIFASI
 # ==========================================
-
-if __name__ == "__main__":
-    app.run(
-        host="0.0.0.0",
-        port=5000,
-        debug=False
-    )
-
 
 @app.route("/shaxmat")
 def shaxmat():
     return render_template("shaxmat.html")
+
+# ==========================================
+# ONLAYN SHAXMAT — 1v1 XONALAR
+# ==========================================
+
+import random
+import string
+import chess
+from threading import RLock
+
+shaxmat_xonalari = {}
+shaxmat_lock = RLock()
+
+
+def yangi_xona_kodi():
+    while True:
+        kod = ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
+        if kod not in shaxmat_xonalari:
+            return kod
+
+
+@socketio.on("xona_yaratish")
+def xona_yaratish():
+    with shaxmat_lock:
+        kod = yangi_xona_kodi()
+        shaxmat_xonalari[kod] = {
+            "board": chess.Board(),
+            "players": {},
+            "sids": {}
+        }
+        join_room(kod)
+        shaxmat_xonalari[kod]["players"][request.sid] = "white"
+        shaxmat_xonalari[kod]["sids"]["white"] = request.sid
+
+    emit("xona_yaratildi", {"kod": kod, "rang": "white"})
+
+
+@socketio.on("xonaga_qoshilish")
+def xonaga_qoshilish(data):
+    kod = str((data or {}).get("kod", "")).strip().upper()
+
+    with shaxmat_lock:
+        xona = shaxmat_xonalari.get(kod)
+
+        if not xona:
+            emit("shaxmat_xatosi", {"xabar": "Bunday xona topilmadi."})
+            return
+
+        if len(xona["players"]) >= 2:
+            emit("shaxmat_xatosi", {"xabar": "Xona to‘la."})
+            return
+
+        if request.sid in xona["players"]:
+            emit("shaxmat_xatosi", {"xabar": "Siz bu xonaga allaqachon kirgansiz."})
+            return
+
+        join_room(kod)
+        xona["players"][request.sid] = "black"
+        xona["sids"]["black"] = request.sid
+        fen = xona["board"].fen()
+
+    emit("xonaga_kirdingiz", {"kod": kod, "rang": "black", "fen": fen})
+    emit("raqib_kirdi", {"xabar": "Raqib xonaga qo‘shildi."}, to=kod, include_self=False)
+
+
+@socketio.on("shaxmat_yurish")
+def shaxmat_yurish(data):
+    data = data or {}
+    kod = str(data.get("kod", "")).strip().upper()
+    uci = str(data.get("yurish", "")).strip()
+
+    with shaxmat_lock:
+        xona = shaxmat_xonalari.get(kod)
+
+        if not xona or request.sid not in xona["players"]:
+            emit("shaxmat_xatosi", {"xabar": "Siz bu xona ishtirokchisi emassiz."})
+            return
+
+        rang = xona["players"][request.sid]
+        board = xona["board"]
+
+        if (rang == "white") != board.turn:
+            emit("shaxmat_xatosi", {"xabar": "Hozir sizning navbatingiz emas."})
+            return
+
+        try:
+            yurish = chess.Move.from_uci(uci)
+        except ValueError:
+            emit("shaxmat_xatosi", {"xabar": "Yurish formati noto‘g‘ri."})
+            return
+
+        if yurish not in board.legal_moves:
+            emit("shaxmat_xatosi", {"xabar": "Bu yurish mumkin emas."})
+            return
+
+        board.push(yurish)
+        fen = board.fen()
+        tugadi = board.is_game_over()
+        natija = board.result() if tugadi else None
+
+    emit("raqib_yurdi", {
+        "fen": fen,
+        "tugadi": tugadi,
+        "natija": natija
+    }, to=kod, include_self=False)
+
+
+@socketio.on("disconnect")
+def shaxmat_uzildi(reason=None):
+    with shaxmat_lock:
+        for kod, xona in list(shaxmat_xonalari.items()):
+            if request.sid in xona["players"]:
+                rang = xona["players"].pop(request.sid)
+                xona["sids"].pop(rang, None)
+                if not xona["players"]:
+                    shaxmat_xonalari.pop(kod, None)
+                else:
+                    emit("raqib_uzildi", {"xabar": "Raqib aloqasi uzildi."}, to=kod)
+                break
+
+
+# ==========================================
+# SHAXMAT SERVERI
+# ==========================================
+
+if __name__ == "__main__":
+    socketio.run(app, host="0.0.0.0", port=5000, debug=False)

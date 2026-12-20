@@ -5,21 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>57BOYSUN — Shaxmat</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#101827;color:white;font-family:Arial,sans-serif;padding:20px}
+body{margin:0;background:#101827;color:white;font-family:Arial,sans-serif;padding:16px}
 .wrap{max-width:650px;margin:auto;text-align:center}
 h1{color:#55d6be}
 p{color:#cbd5e1}
-.buttons{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:20px 0}
+.buttons{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:16px 0}
 button{border:0;border-radius:10px;padding:12px 16px;background:#167d70;color:white;font-size:15px;cursor:pointer}
 button:hover{background:#20a58e}
+input{padding:12px;border-radius:9px;border:1px solid #64748b;background:#1e293b;color:white;width:145px;text-transform:uppercase}
+.onlinebox{background:#1e293b;padding:14px;border-radius:12px;margin:16px 0}
 #board{display:grid;grid-template-columns:repeat(8,1fr);width:min(92vw,520px);margin:20px auto;border:5px solid #263548;border-radius:5px;overflow:hidden}
 .square{aspect-ratio:1;display:flex;align-items:center;justify-content:center;font-size:clamp(25px,7vw,48px);cursor:pointer;position:relative}
 .light{background:#eee4cf;color:#172033}
 .dark{background:#77966b;color:#172033}
 .selected{outline:4px solid #facc15;outline-offset:-4px}
-#status{min-height:28px;color:#facc15;font-weight:bold}
+#status{min-height:28px;color:#facc15;font-weight:bold;margin:12px 0}
+#roomInfo{color:#55d6be;font-weight:bold;overflow-wrap:anywhere}
 .back{display:inline-block;margin-top:20px;color:#55d6be;text-decoration:none}
 </style>
 </head>
@@ -27,26 +31,50 @@ button:hover{background:#20a58e}
 <div class="wrap">
 <h1>♟️ 57BOYSUN SHAXMAT</h1>
 <p>Shaxmat mahoratingizni sinab ko‘ring!</p>
+
 <div class="buttons">
 <button onclick="start('ai')">🤖 Kompyuter bilan</button>
-<button onclick="start('friend')">👥 Do‘st bilan</button>
+<button onclick="start('friend')">👥 Bir qurilmada</button>
+</div>
+
+<div class="onlinebox">
+<h3>🌐 Onlayn 1v1</h3>
+<div class="buttons">
+<button onclick="createRoom()">➕ Xona yaratish</button>
+</div>
+<p>Do‘stingiz bergan xona kodini kiriting:</p>
+<input id="roomCode" maxlength="6" placeholder="XONA KODI">
+<button onclick="joinRoom()">Kirish</button>
+<p id="roomInfo"></p>
+</div>
+
+<div class="buttons">
 <button onclick="reset()">🔄 Qayta boshlash</button>
 </div>
 <div id="status">O‘yin turini tanlang.</div>
 <div id="board"></div>
 <a class="back" href="/">← Bosh sahifaga qaytish</a>
 </div>
+
 <script>
 const pieces={
 w:{k:"♔",q:"♕",r:"♖",b:"♗",n:"♘",p:"♙"},
 b:{k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"}
 };
-let game=new Chess(),mode=null,selected=null,legal=[];
+
+let game=new Chess();
+let mode=null,selected=null;
+let onlineColor=null,roomCode=null,opponentReady=false;
+
 const board=document.getElementById("board");
 const statusBox=document.getElementById("status");
+const roomInfo=document.getElementById("roomInfo");
+const socket=io();
+
 function draw(){
  board.innerHTML="";
  const rows=game.board();
+
  rows.forEach((row,r)=>row.forEach((piece,c)=>{
   const sq=String.fromCharCode(97+c)+(8-r);
   const el=document.createElement("div");
@@ -56,25 +84,104 @@ function draw(){
   el.onclick=()=>tap(sq);
   board.appendChild(el);
  }));
+
  if(game.in_checkmate())statusBox.textContent="Shoh mot! O‘yin tugadi.";
  else if(game.in_draw())statusBox.textContent="Durrang! O‘yin tugadi.";
- else statusBox.textContent=(game.turn()==="w"?"Oq":"Qora")+" yuradi"+(game.in_check()?" — Shohga shoh!":"");
-}
-function start(m){mode=m;game.reset();selected=null;draw();statusBox.textContent=m==="ai"?"Siz oq donalarda o‘ynaysiz.":"Oq donalar boshlaydi."}
-function reset(){if(!mode){start("ai");return}start(mode)}
-function tap(sq){
- if(!mode){statusBox.textContent="Avval o‘yin turini tanlang.";return}
- if(game.game_over())return;
- if(mode==="ai"&&game.turn()==="b")return;
- const piece=game.get(sq);
- if(selected){
-  const move=game.move({from:selected,to:sq,promotion:"q"});
-  if(move){selected=null;draw();if(mode==="ai"&&!game.game_over())setTimeout(aiMove,350);return}
+ else if(mode==="online"){
+  const turn=game.turn()==="w"?"white":"black";
+  statusBox.textContent=(turn===onlineColor?"Sizning":"Raqibning")+" navbati.";
+  if(game.in_check())statusBox.textContent+=" Shohga shoh!";
+ }else{
+  statusBox.textContent=(game.turn()==="w"?"Oq":"Qora")+" yuradi"+
+   (game.in_check()?" — Shohga shoh!":"");
  }
- if(piece&&piece.color===game.turn()){
-  selected=sq;draw();
- }else{selected=null;draw()}
 }
+
+function start(m){
+ mode=m;
+ onlineColor=null;
+ roomCode=null;
+ opponentReady=false;
+ selected=null;
+ roomInfo.textContent="";
+ game.reset();
+ draw();
+ statusBox.textContent=m==="ai"?
+  "Siz oq donalarda o‘ynaysiz.":
+  "Oq donalar boshlaydi.";
+}
+
+function reset(){
+ if(mode==="online"){
+  statusBox.textContent="Onlayn o‘yinni qayta boshlash uchun yangi xona yarating.";
+  return;
+ }
+ if(!mode){start("ai");return;}
+ start(mode);
+}
+
+function tap(sq){
+ if(!mode){statusBox.textContent="Avval o‘yin turini tanlang.";return;}
+ if(game.game_over())return;
+
+ if(mode==="ai"&&game.turn()==="b")return;
+
+ if(mode==="online"){
+  if(!opponentReady){
+   statusBox.textContent="Raqib xonaga qo‘shilishini kuting.";
+   return;
+  }
+  const myTurn=onlineColor==="white"?"w":"b";
+  if(game.turn()!==myTurn){
+   statusBox.textContent="Hozir raqibning navbati.";
+   return;
+  }
+ }
+
+ const piece=game.get(sq);
+
+ if(selected){
+  let promotion="q";
+  const movingPiece=game.get(selected);
+  if(movingPiece && movingPiece.type==="p" &&
+     ((movingPiece.color==="w" && sq[1]==="8") ||
+      (movingPiece.color==="b" && sq[1]==="1"))){
+    const choice=prompt(
+      "Piyoda qaysi donaga aylansin?\n1 — Farzin\n2 — Rux\n3 — Fil\n4 — Ot",
+      "1"
+    );
+    const choices={"1":"q","2":"r","3":"b","4":"n"};
+    if(!choices[choice]){
+      statusBox.textContent="Tanlov bekor qilindi.";
+      return;
+    }
+    promotion=choices[choice];
+  }
+
+  const move=game.move({from:selected,to:sq,promotion:promotion});
+  if(move){
+   selected=null;
+   draw();
+
+   if(mode==="online"){
+    const uci=move.from+move.to+(move.promotion||"");
+    socket.emit("shaxmat_yurish",{kod:roomCode,yurish:uci});
+   }else if(mode==="ai"&&!game.game_over()){
+    setTimeout(aiMove,350);
+   }
+   return;
+  }
+ }
+
+ if(piece&&piece.color===game.turn()){
+  selected=sq;
+  draw();
+ }else{
+  selected=null;
+  draw();
+ }
+}
+
 function aiMove(){
  if(game.game_over())return;
  const moves=game.moves();
@@ -82,6 +189,76 @@ function aiMove(){
  game.move(moves[Math.floor(Math.random()*moves.length)]);
  draw();
 }
+
+function createRoom(){
+ start("online");
+ statusBox.textContent="Xona yaratilmoqda...";
+ socket.emit("xona_yaratish");
+}
+
+function joinRoom(){
+ const kod=document.getElementById("roomCode").value.trim().toUpperCase();
+ if(kod.length!==6){
+  statusBox.textContent="6 belgili xona kodini kiriting.";
+  return;
+ }
+ start("online");
+ statusBox.textContent="Xonaga ulanmoqda...";
+ socket.emit("xonaga_qoshilish",{kod:kod});
+}
+
+socket.on("xona_yaratildi",data=>{
+ mode="online";
+ roomCode=data.kod;
+ onlineColor=data.rang;
+ opponentReady=false;
+ game.reset();
+ roomInfo.textContent="Xona kodi: "+roomCode+" — do‘stingizga yuboring.";
+ statusBox.textContent="Raqib qo‘shilishini kuting. Siz oq donalardasiz.";
+ draw();
+});
+
+socket.on("xonaga_kirdingiz",data=>{
+ mode="online";
+ roomCode=data.kod;
+ onlineColor=data.rang;
+ opponentReady=true;
+ if(data.fen)game.load(data.fen);
+ roomInfo.textContent="Xona: "+roomCode+" — siz qora donalardasiz.";
+ statusBox.textContent="Raqib bilan o‘yin boshlandi!";
+ draw();
+});
+
+socket.on("raqib_kirdi",()=>{
+ opponentReady=true;
+ statusBox.textContent="Raqib qo‘shildi! O‘yin boshlandi.";
+ draw();
+});
+
+socket.on("raqib_yurdi",data=>{
+ if(mode!=="online"||!data.fen)return;
+ game.load(data.fen);
+ selected=null;
+ draw();
+ if(data.tugadi){
+  statusBox.textContent=data.natija==="1-0"?"Oq g‘alaba qozondi!":
+   data.natija==="0-1"?"Qora g‘alaba qozondi!":"O‘yin durang!";
+ }
+});
+
+socket.on("shaxmat_xatosi",data=>{
+ statusBox.textContent=data.xabar||"Xatolik yuz berdi.";
+});
+
+socket.on("raqib_uzildi",data=>{
+ opponentReady=false;
+ statusBox.textContent=data.xabar||"Raqib aloqasi uzildi.";
+});
+
+socket.on("connect_error",()=>{
+ statusBox.textContent="Serverga ulanib bo‘lmadi. Sahifani yangilang.";
+});
+
 draw();
 </script>
 </body>
