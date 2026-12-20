@@ -1,3 +1,6 @@
+import sqlite3
+import hashlib
+import hmac
 
 import os
 import json
@@ -27,6 +30,123 @@ from flask import (
 # ==========================================
 
 app = Flask(__name__)
+
+# ==========================================
+# SHAXMAT REYTINGI VA TURNIR BAZASI
+# ==========================================
+
+SHAXMAT_DB = "shaxmat.db"
+
+
+def shaxmat_db():
+    conn = sqlite3.connect(SHAXMAT_DB)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def shaxmat_bazasini_yaratish():
+    conn = shaxmat_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS shaxmatchilar (
+            telegram_id INTEGER PRIMARY KEY,
+            ism TEXT NOT NULL,
+            oyinlar INTEGER DEFAULT 0,
+            galaba INTEGER DEFAULT 0,
+            durang INTEGER DEFAULT 0,
+            maglubiyat INTEGER DEFAULT 0,
+            ochko REAL DEFAULT 0
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+
+shaxmat_bazasini_yaratish()
+
+
+
+
+# ==========================================
+# TELEGRAM WEB APP AUTENTIFIKATSIYASI
+# ==========================================
+
+import urllib.parse
+import time
+
+
+def telegram_init_data_tekshir(init_data):
+    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    if not token or not init_data:
+        return None
+
+    try:
+        data = dict(urllib.parse.parse_qsl(init_data))
+        received_hash = data.pop("hash", None)
+
+        if not received_hash:
+            return None
+
+        auth_date = int(data.get("auth_date", "0"))
+        if abs(time.time() - auth_date) > 86400:
+            return None
+
+        check_string = "\n".join(
+            f"{key}={value}" for key, value in sorted(data.items())
+        )
+
+        secret_key = hmac.new(
+            b"WebAppData",
+            token.encode(),
+            hashlib.sha256
+        ).digest()
+
+        calculated_hash = hmac.new(
+            secret_key,
+            check_string.encode(),
+            hashlib.sha256
+        ).hexdigest()
+
+        if not hmac.compare_digest(calculated_hash, received_hash):
+            return None
+
+        user = json.loads(data.get("user", "{}"))
+        if not user.get("id"):
+            return None
+
+        return user
+
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return None
+
+
+@app.route("/api/shaxmat/login", methods=["POST"])
+def shaxmat_telegram_login():
+    body = request.get_json(silent=True) or {}
+    user = telegram_init_data_tekshir(body.get("initData", ""))
+
+    if not user:
+        return jsonify({"success": False, "xabar": "Telegram tasdiqlanmadi."}), 401
+
+    telegram_id = int(user["id"])
+    ism = " ".join(
+        str(user.get(k, "")).strip()
+        for k in ("first_name", "last_name")
+        if user.get(k)
+    ).strip() or "O‘yinchi"
+
+    conn = shaxmat_db()
+    conn.execute("""
+        INSERT INTO shaxmatchilar (telegram_id, ism)
+        VALUES (?, ?)
+        ON CONFLICT(telegram_id)
+        DO UPDATE SET ism = excluded.ism
+    """, (telegram_id, ism))
+    conn.commit()
+    conn.close()
+
+    session["shaxmat_telegram_id"] = telegram_id
+    return jsonify({"success": True, "ism": ism})
+
 
 app.secret_key = os.environ.get(
     "SECRET_KEY",
@@ -793,6 +913,27 @@ def fayl_hajmi_xatosi(error):
 # SHAXMAT SAHIFASI
 # ==========================================
 
+
+# ==========================================
+# SHAXMAT TURNIR JADVALI
+# ==========================================
+
+@app.route("/shaxmat/turnir")
+def shaxmat_turnir():
+    conn = shaxmat_db()
+    oyinchilar = conn.execute("""
+        SELECT ism, oyinlar, galaba, durang, maglubiyat, ochko
+        FROM shaxmatchilar
+        ORDER BY ochko DESC, galaba DESC, ism ASC
+    """).fetchall()
+    conn.close()
+
+    return render_template(
+        "shaxmat_turnir.html",
+        oyinchilar=oyinchilar
+    )
+
+
 @app.route("/shaxmat")
 def shaxmat():
     return render_template("shaxmat.html")
@@ -808,6 +949,50 @@ from threading import RLock
 
 shaxmat_xonalari = {}
 shaxmat_lock = RLock()
+shaxmat_qidiruv_navbati = []
+shaxmat_foydalanuvchilar = {}
+
+
+@socketio.on("connect")
+def shaxmat_socket_ulan():
+    telegram_id = session.get("shaxmat_telegram_id")
+    shaxmat_foydalanuvchilar[request.sid] = int(telegram_id) if telegram_id else None
+
+
+def shaxmat_natijasini_saqlash(xona, natija):
+    if xona.get("scored"):
+        return
+
+    xona["scored"] = True
+    oq = xona.get("users", {}).get("white")
+    qora = xona.get("users", {}).get("black")
+
+    if not oq or not qora or oq == qora:
+        return
+
+    conn = shaxmat_db()
+    try:
+        if natija == "1-0":
+            natijalar = [(oq, 1, 0, 0, 1), (qora, 0, 0, 1, 0)]
+        elif natija == "0-1":
+            natijalar = [(oq, 0, 0, 1, 0), (qora, 1, 0, 0, 1)]
+        else:
+            natijalar = [(oq, 0, 1, 0, 0.5), (qora, 0, 1, 0, 0.5)]
+
+        for uid, galaba, durang, maglubiyat, ochko in natijalar:
+            conn.execute("""
+                UPDATE shaxmatchilar
+                SET oyinlar = oyinlar + 1,
+                    galaba = galaba + ?,
+                    durang = durang + ?,
+                    maglubiyat = maglubiyat + ?,
+                    ochko = ochko + ?
+                WHERE telegram_id = ?
+            """, (galaba, durang, maglubiyat, ochko, uid))
+
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def yangi_xona_kodi():
@@ -819,12 +1004,19 @@ def yangi_xona_kodi():
 
 @socketio.on("xona_yaratish")
 def xona_yaratish():
+    user_id = shaxmat_foydalanuvchilar.get(request.sid)
+    if not user_id:
+        emit("shaxmat_xatosi", {"xabar": "Avval Telegram orqali kiring."})
+        return
+
     with shaxmat_lock:
         kod = yangi_xona_kodi()
         shaxmat_xonalari[kod] = {
             "board": chess.Board(),
             "players": {},
-            "sids": {}
+            "sids": {},
+            "users": {"white": user_id},
+            "scored": False
         }
         join_room(kod)
         shaxmat_xonalari[kod]["players"][request.sid] = "white"
@@ -836,6 +1028,10 @@ def xona_yaratish():
 @socketio.on("xonaga_qoshilish")
 def xonaga_qoshilish(data):
     kod = str((data or {}).get("kod", "")).strip().upper()
+    user_id = shaxmat_foydalanuvchilar.get(request.sid)
+    if not user_id:
+        emit("shaxmat_xatosi", {"xabar": "Avval Telegram orqali kiring."})
+        return
 
     with shaxmat_lock:
         xona = shaxmat_xonalari.get(kod)
@@ -852,13 +1048,101 @@ def xonaga_qoshilish(data):
             emit("shaxmat_xatosi", {"xabar": "Siz bu xonaga allaqachon kirgansiz."})
             return
 
+        if user_id in xona.get("users", {}).values():
+            emit("shaxmat_xatosi", {"xabar": "Bir akkaunt bilan ikki tomonda o‘ynab bo‘lmaydi."})
+            return
+
         join_room(kod)
         xona["players"][request.sid] = "black"
         xona["sids"]["black"] = request.sid
+        xona.setdefault("users", {})["black"] = user_id
         fen = xona["board"].fen()
 
     emit("xonaga_kirdingiz", {"kod": kod, "rang": "black", "fen": fen})
     emit("raqib_kirdi", {"xabar": "Raqib xonaga qo‘shildi."}, to=kod, include_self=False)
+
+
+
+
+@socketio.on("raqib_qidirish")
+def raqib_qidirish():
+    sid = request.sid
+    user_id = shaxmat_foydalanuvchilar.get(sid)
+    if not user_id:
+        emit("shaxmat_xatosi", {"xabar": "Avval Telegram orqali kiring."})
+        return
+
+    with shaxmat_lock:
+        if sid in shaxmat_qidiruv_navbati:
+            emit("qidiruv_boshlandi", {"xabar": "Raqib qidirilmoqda..."})
+            return
+
+        shaxmat_qidiruv_navbati.append(sid)
+
+        if len(shaxmat_qidiruv_navbati) < 2:
+            emit("qidiruv_boshlandi", {"xabar": "Raqib qidirilmoqda..."})
+            return
+
+        oq_sid = shaxmat_qidiruv_navbati.pop(0)
+        qora_sid = shaxmat_qidiruv_navbati.pop(0)
+
+        kod = yangi_xona_kodi()
+        board = chess.Board()
+
+        shaxmat_xonalari[kod] = {
+            "board": board,
+            "players": {
+                oq_sid: "white",
+                qora_sid: "black"
+            },
+            "sids": {
+                "white": oq_sid,
+                "black": qora_sid
+            },
+            "users": {
+                "white": shaxmat_foydalanuvchilar.get(oq_sid),
+                "black": shaxmat_foydalanuvchilar.get(qora_sid)
+            },
+            "scored": False
+        }
+
+        join_room(kod, sid=oq_sid)
+        join_room(kod, sid=qora_sid)
+
+        fen = board.fen()
+
+    socketio.emit("xonaga_kirdingiz", {
+        "kod": kod,
+        "rang": "white",
+        "fen": fen
+    }, to=oq_sid)
+
+    socketio.emit("xonaga_kirdingiz", {
+        "kod": kod,
+        "rang": "black",
+        "fen": fen
+    }, to=qora_sid)
+
+    socketio.emit("raqib_kirdi", {
+        "xabar": "Raqib topildi! O‘yin boshlandi."
+    }, to=oq_sid)
+
+    socketio.emit("raqib_kirdi", {
+        "xabar": "Raqib topildi! O‘yin boshlandi."
+    }, to=qora_sid)
+
+
+@socketio.on("qidirishni_bekor_qilish")
+def qidirishni_bekor_qilish():
+    sid = request.sid
+
+    with shaxmat_lock:
+        if sid in shaxmat_qidiruv_navbati:
+            shaxmat_qidiruv_navbati.remove(sid)
+
+    emit("qidiruv_bekor_qilindi", {
+        "xabar": "Raqib qidirish bekor qilindi."
+    })
 
 
 @socketio.on("shaxmat_yurish")
@@ -896,6 +1180,9 @@ def shaxmat_yurish(data):
         tugadi = board.is_game_over()
         natija = board.result() if tugadi else None
 
+        if tugadi:
+            shaxmat_natijasini_saqlash(xona, natija)
+
     emit("raqib_yurdi", {
         "fen": fen,
         "tugadi": tugadi,
@@ -906,6 +1193,11 @@ def shaxmat_yurish(data):
 @socketio.on("disconnect")
 def shaxmat_uzildi(reason=None):
     with shaxmat_lock:
+        if request.sid in shaxmat_qidiruv_navbati:
+            shaxmat_qidiruv_navbati.remove(request.sid)
+
+        shaxmat_foydalanuvchilar.pop(request.sid, None)
+
         for kod, xona in list(shaxmat_xonalari.items()):
             if request.sid in xona["players"]:
                 rang = xona["players"].pop(request.sid)

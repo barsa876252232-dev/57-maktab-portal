@@ -1,9 +1,11 @@
+
 <!DOCTYPE html>
 <html lang="uz">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>57BOYSUN — Shaxmat</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
 <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
 <style>
@@ -25,6 +27,7 @@ input{padding:12px;border-radius:9px;border:1px solid #64748b;background:#1e293b
 #status{min-height:28px;color:#facc15;font-weight:bold;margin:12px 0}
 #roomInfo{color:#55d6be;font-weight:bold;overflow-wrap:anywhere}
 .back{display:inline-block;margin-top:20px;color:#55d6be;text-decoration:none}
+.choice{background:#24364d;padding:12px;border-radius:10px;margin:8px 0}
 </style>
 </head>
 <body>
@@ -33,15 +36,37 @@ input{padding:12px;border-radius:9px;border:1px solid #64748b;background:#1e293b
 <p>Shaxmat mahoratingizni sinab ko‘ring!</p>
 
 <div class="buttons">
-<button onclick="start('ai')">🤖 Kompyuter bilan</button>
+<button onclick="showAiSetup()">🤖 Kompyuter bilan</button>
 <button onclick="start('friend')">👥 Bir qurilmada</button>
+</div>
+
+<div id="aiSetup" class="onlinebox" style="display:none">
+<h3>🤖 Kompyuter bilan o‘ynash</h3>
+<p>Qaysi rangda o‘ynaysiz?</p>
+<div class="buttons">
+<button onclick="chooseColor('white')">♔ Oq</button>
+<button onclick="chooseColor('black')">♚ Qora</button>
+<button onclick="chooseColor('random')">🎲 Tasodifiy</button>
+</div>
+<p>Bot qiyinligi:</p>
+<div class="buttons">
+<button onclick="chooseLevel(1)">🟢 Oson</button>
+<button onclick="chooseLevel(2)">🟡 O‘rtacha</button>
+<button onclick="chooseLevel(3)">🔴 Qiyin</button>
+<button onclick="chooseLevel(4)">⚫ Juda qiyin</button>
+</div>
+<p id="aiChoice">Rang va qiyinlikni tanlang.</p>
+<button onclick="beginAi()">▶️ O‘yinni boshlash</button>
 </div>
 
 <div class="onlinebox">
 <h3>🌐 Onlayn 1v1</h3>
 <div class="buttons">
+<button onclick="findOpponent()">🎯 Raqib topish</button>
+<button onclick="cancelSearch()">❌ Qidiruvni bekor qilish</button>
 <button onclick="createRoom()">➕ Xona yaratish</button>
 </div>
+<p id="matchInfo">Raqib topish uchun tugmani bosing.</p>
 <p>Do‘stingiz bergan xona kodini kiriting:</p>
 <input id="roomCode" maxlength="6" placeholder="XONA KODI">
 <button onclick="joinRoom()">Kirish</button>
@@ -57,6 +82,41 @@ input{padding:12px;border-radius:9px;border:1px solid #64748b;background:#1e293b
 </div>
 
 <script>
+
+async function telegramShaxmatLogin(){
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if(!tg || !tg.initData){
+        document.getElementById("status").textContent =
+            "Telegram Mini App orqali oching.";
+        return false;
+    }
+
+    tg.ready();
+    try{
+        const response = await fetch("/api/shaxmat/login", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({initData: tg.initData})
+        });
+        const data = await response.json();
+
+        if(!response.ok || !data.success){
+            document.getElementById("status").textContent =
+                data.xabar || "Telegram orqali kirish amalga oshmadi.";
+            return false;
+        }
+
+        document.getElementById("status").textContent =
+            "Xush kelibsiz, " + data.ism + "!";
+        socket.connect();
+        return true;
+    }catch(error){
+        document.getElementById("status").textContent =
+            "Server bilan bog‘lanib bo‘lmadi.";
+        return false;
+    }
+}
+
 const pieces={
 w:{k:"♔",q:"♕",r:"♖",b:"♗",n:"♘",p:"♙"},
 b:{k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"}
@@ -65,35 +125,68 @@ b:{k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"}
 let game=new Chess();
 let mode=null,selected=null;
 let onlineColor=null,roomCode=null,opponentReady=false;
+let aiColor="w",chosenColor="white",aiLevel=2;
+let searchNodes=0,searchLimit=2000,searchDepth=2;
 
 const board=document.getElementById("board");
 const statusBox=document.getElementById("status");
 const roomInfo=document.getElementById("roomInfo");
-const socket=io();
+const aiSetup=document.getElementById("aiSetup");
+const aiChoice=document.getElementById("aiChoice");
+const socket=io({autoConnect:false});
 
-function draw(){
- board.innerHTML="";
- const rows=game.board();
+function showAiSetup(){
+ aiSetup.style.display="block";
+ aiChoice.textContent="Rang va qiyinlikni tanlang.";
+}
 
- rows.forEach((row,r)=>row.forEach((piece,c)=>{
-  const sq=String.fromCharCode(97+c)+(8-r);
-  const el=document.createElement("div");
-  el.className="square "+((r+c)%2?"dark":"light");
-  if(selected===sq)el.classList.add("selected");
-  el.textContent=piece?pieces[piece.color][piece.type]:"";
-  el.onclick=()=>tap(sq);
-  board.appendChild(el);
- }));
+function chooseColor(c){
+ chosenColor=c;
+ updateAiChoice();
+}
 
- if(game.in_checkmate())statusBox.textContent="Shoh mot! O‘yin tugadi.";
- else if(game.in_draw())statusBox.textContent="Durrang! O‘yin tugadi.";
- else if(mode==="online"){
-  const turn=game.turn()==="w"?"white":"black";
-  statusBox.textContent=(turn===onlineColor?"Sizning":"Raqibning")+" navbati.";
-  if(game.in_check())statusBox.textContent+=" Shohga shoh!";
- }else{
-  statusBox.textContent=(game.turn()==="w"?"Oq":"Qora")+" yuradi"+
-   (game.in_check()?" — Shohga shoh!":"");
+function chooseLevel(n){
+ aiLevel=n;
+ updateAiChoice();
+}
+
+function updateAiChoice(){
+ const colors={
+ white:"Oq donalar",
+ black:"Qora donalar",
+ random:"Tasodifiy rang"
+ };
+ const levels={
+ 1:"Oson",
+ 2:"O‘rtacha",
+ 3:"Qiyin",
+ 4:"Juda qiyin"
+ };
+ aiChoice.textContent="Rang: "+colors[chosenColor]+
+ " | Bot: "+levels[aiLevel];
+}
+
+function beginAi(){
+ aiColor=chosenColor==="random"?
+  (Math.random()<0.5?"w":"b"):
+  (chosenColor==="white"?"w":"b");
+
+ mode="ai";
+ onlineColor=null;
+ roomCode=null;
+ opponentReady=false;
+ selected=null;
+ game.reset();
+ aiSetup.style.display="none";
+ roomInfo.textContent="";
+ draw();
+
+ statusBox.textContent=aiColor==="w"?
+  "Siz oq donalarda o‘ynaysiz. Siz boshlaysiz.":
+  "Siz qora donalarda o‘ynaysiz. Bot boshlaydi.";
+
+ if(aiColor==="b"){
+  setTimeout(aiMove,300);
  }
 }
 
@@ -103,12 +196,12 @@ function start(m){
  roomCode=null;
  opponentReady=false;
  selected=null;
+ aiSetup.style.display="none";
  roomInfo.textContent="";
  game.reset();
  draw();
- statusBox.textContent=m==="ai"?
-  "Siz oq donalarda o‘ynaysiz.":
-  "Oq donalar boshlaydi.";
+ statusBox.textContent=m==="friend"?
+  "Oq donalar boshlaydi.":"O‘yin boshlandi.";
 }
 
 function reset(){
@@ -116,15 +209,74 @@ function reset(){
   statusBox.textContent="Onlayn o‘yinni qayta boshlash uchun yangi xona yarating.";
   return;
  }
- if(!mode){start("ai");return;}
- start(mode);
+ if(mode==="ai"){
+  beginAi();
+  return;
+ }
+ if(mode==="friend"){
+  start("friend");
+  return;
+ }
+ statusBox.textContent="Avval o‘yin turini tanlang.";
+}
+
+function draw(){
+ board.innerHTML="";
+ const order=[];
+ for(let r=0;r<8;r++){
+  for(let c=0;c<8;c++){
+   let rank=8-r;
+   let file=String.fromCharCode(97+c);
+   if(mode==="ai"&&aiColor==="b"){
+    rank=r+1;
+    file=String.fromCharCode(104-c);
+   }
+   if(mode==="online"&&onlineColor==="black"){
+    rank=r+1;
+    file=String.fromCharCode(104-c);
+   }
+   order.push(file+rank);
+  }
+ }
+
+ order.forEach((sq,index)=>{
+  const piece=game.get(sq);
+  const el=document.createElement("div");
+  const row=Math.floor(index/8);
+  const col=index%8;
+  el.className="square "+((row+col)%2?"dark":"light");
+  if(selected===sq)el.classList.add("selected");
+  el.textContent=piece?pieces[piece.color][piece.type]:"";
+  el.onclick=()=>tap(sq);
+  board.appendChild(el);
+ });
+
+ if(game.in_checkmate()){
+  statusBox.textContent=game.turn()==="w"?
+   "Shoh mot! Qora g‘alaba qozondi!":
+   "Shoh mot! Oq g‘alaba qozondi!";
+ }else if(game.in_draw()){
+  statusBox.textContent="Durrang! O‘yin tugadi.";
+ }else if(mode==="online"){
+  const turn=game.turn()==="w"?"white":"black";
+  statusBox.textContent=(turn===onlineColor?"Sizning":"Raqibning")+" navbati.";
+  if(game.in_check())statusBox.textContent+=" Shohga shoh!";
+ }else if(mode==="ai"){
+  statusBox.textContent=game.turn()===aiColor?
+   "Sizning navbatingiz.":
+   "Kompyuter o‘ylayapti...";
+  if(game.in_check())statusBox.textContent+=" Shohga shoh!";
+ }else{
+  statusBox.textContent=(game.turn()==="w"?"Oq":"Qora")+" yuradi"+
+   (game.in_check()?" — Shohga shoh!":"");
+ }
 }
 
 function tap(sq){
  if(!mode){statusBox.textContent="Avval o‘yin turini tanlang.";return;}
  if(game.game_over())return;
 
- if(mode==="ai"&&game.turn()==="b")return;
+ if(mode==="ai"&&game.turn()!==aiColor)return;
 
  if(mode==="online"){
   if(!opponentReady){
@@ -144,21 +296,23 @@ function tap(sq){
   let promotion="q";
   const movingPiece=game.get(selected);
   if(movingPiece && movingPiece.type==="p" &&
-     ((movingPiece.color==="w" && sq[1]==="8") ||
-      (movingPiece.color==="b" && sq[1]==="1"))){
-    const choice=prompt(
-      "Piyoda qaysi donaga aylansin?\n1 — Farzin\n2 — Rux\n3 — Fil\n4 — Ot",
-      "1"
-    );
-    const choices={"1":"q","2":"r","3":"b","4":"n"};
-    if(!choices[choice]){
-      statusBox.textContent="Tanlov bekor qilindi.";
-      return;
-    }
-    promotion=choices[choice];
+    ((movingPiece.color==="w"&&sq[1]==="8")||
+     (movingPiece.color==="b"&&sq[1]==="1"))){
+   const choice=prompt(
+    "Piyoda qaysi donaga aylansin?\n1 — Farzin\n2 — Rux\n3 — Fil\n4 — Ot","1"
+   );
+   const choices={"1":"q","2":"r","3":"b","4":"n"};
+   if(!choices[choice]){
+    statusBox.textContent="Tanlov bekor qilindi.";
+    return;
+   }
+   promotion=choices[choice];
   }
 
-  const move=game.move({from:selected,to:sq,promotion:promotion});
+  const move=game.move({
+   from:selected,to:sq,promotion:promotion
+  });
+
   if(move){
    selected=null;
    draw();
@@ -167,7 +321,7 @@ function tap(sq){
     const uci=move.from+move.to+(move.promotion||"");
     socket.emit("shaxmat_yurish",{kod:roomCode,yurish:uci});
    }else if(mode==="ai"&&!game.game_over()){
-    setTimeout(aiMove,350);
+    setTimeout(aiMove,250);
    }
    return;
   }
@@ -182,13 +336,147 @@ function tap(sq){
  }
 }
 
+const values={p:100,n:320,b:330,r:500,q:900,k:20000};
+
+function evaluate(){
+ let score=0;
+ const rows=game.board();
+
+ for(let r=0;r<8;r++){
+  for(let c=0;c<8;c++){
+   const p=rows[r][c];
+   if(!p)continue;
+   let value=values[p.type];
+
+   const center=3.5-(Math.abs(3.5-c)+Math.abs(3.5-r))/2;
+   value+=center*5;
+
+   if(p.type==="p"){
+    value+=(p.color==="w"?(6-r):(r-1))*8;
+   }
+
+   score+=p.color==="w"?value:-value;
+  }
+ }
+
+ return aiColor==="w"?-score:score;
+}
+
+function moveScore(m){
+ let score=0;
+ if(m.captured)score+=values[m.captured]||0;
+ if(m.promotion)score+=values[m.promotion]||0;
+ if(m.flags&&m.flags.includes("c"))score+=20;
+ return score;
+}
+
+function minimax(depth,alpha,beta,ply){
+ searchNodes++;
+
+ if(game.in_checkmate()){
+  return game.turn()===aiColor?-100000+ply:100000-ply;
+ }
+ if(game.in_draw())return 0;
+ if(depth===0||searchNodes>=searchLimit)return evaluate();
+
+ const maximizing=game.turn()!==aiColor;
+ const moves=game.moves({verbose:true});
+ moves.sort((a,b)=>moveScore(b)-moveScore(a));
+
+ let best=maximizing?-Infinity:Infinity;
+
+ for(const m of moves){
+  game.move({
+   from:m.from,to:m.to,
+   promotion:m.promotion||"q"
+  });
+
+  const score=minimax(depth-1,alpha,beta,ply+1);
+  game.undo();
+
+  if(maximizing){
+   best=Math.max(best,score);
+   alpha=Math.max(alpha,best);
+  }else{
+   best=Math.min(best,score);
+   beta=Math.min(beta,best);
+  }
+
+  if(beta<=alpha||searchNodes>=searchLimit)break;
+ }
+ return best;
+}
+
 function aiMove(){
- if(game.game_over())return;
- const moves=game.moves();
+ if(mode!=="ai"||game.game_over()||game.turn()===aiColor)return;
+
+ const settings={
+ 1:{depth:1,nodes:250},
+ 2:{depth:2,nodes:1200},
+ 3:{depth:3,nodes:4500},
+ 4:{depth:4,nodes:12000}
+ };
+
+ const config=settings[aiLevel];
+ searchDepth=config.depth;
+ searchLimit=config.nodes;
+ searchNodes=0;
+
+ const moves=game.moves({verbose:true});
  if(!moves.length)return;
- game.move(moves[Math.floor(Math.random()*moves.length)]);
+
+ let bestMove=null;
+ let bestScore=-Infinity;
+
+ moves.sort((a,b)=>moveScore(b)-moveScore(a));
+
+ for(const m of moves){
+  game.move({
+   from:m.from,to:m.to,
+   promotion:m.promotion||"q"
+  });
+
+  const score=minimax(searchDepth-1,-Infinity,Infinity,1);
+  game.undo();
+
+  if(score>bestScore){
+   bestScore=score;
+   bestMove=m;
+  }
+
+  if(searchNodes>=searchLimit)break;
+ }
+
+ if(bestMove){
+  game.move({
+   from:bestMove.from,
+   to:bestMove.to,
+   promotion:bestMove.promotion||"q"
+  });
+ }
  draw();
 }
+
+function findOpponent(){
+    if(!socket.connected){
+        document.getElementById("matchInfo").textContent="Serverga ulanish kutilmoqda.";
+        return;
+    }
+    document.getElementById("matchInfo").textContent="Raqib qidirilmoqda...";
+    socket.emit("raqib_qidirish");
+}
+
+function cancelSearch(){
+    socket.emit("qidirishni_bekor_qilish");
+}
+
+socket.on("qidiruv_boshlandi", data=>{
+    document.getElementById("matchInfo").textContent=data.xabar;
+});
+
+socket.on("qidiruv_bekor_qilindi", data=>{
+    document.getElementById("matchInfo").textContent=data.xabar;
+});
 
 function createRoom(){
  start("online");
@@ -263,3 +551,6 @@ draw();
 </script>
 </body>
 </html>
+
+
+<script>document.addEventListener("DOMContentLoaded", telegramShaxmatLogin);</script>
