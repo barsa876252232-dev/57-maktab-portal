@@ -921,5 +921,52 @@ def shaxmat_uzildi(reason=None):
 # SHAXMAT SERVERI
 # ==========================================
 
+# ==========================================
+# SEO: ROBOTS.TXT VA SITEMAP.XML
+# ==========================================
+
+@app.route("/robots.txt")
+def robots_txt():
+    from flask import make_response
+    content = """User-agent: *
+Allow: /
+
+Sitemap: https://five7-maktab-portal.onrender.com/sitemap.xml
+"""
+    response = make_response(content)
+    response.headers["Content-Type"] = "text/plain; charset=utf-8"
+    return response
+
+
+@app.route("/sitemap.xml")
+def sitemap_xml():
+    from flask import make_response
+    from datetime import date
+
+    urls = [
+        "/", "/haqida", "/yangiliklar", "/boglanish",
+        "/testlar", "/ai", "/kutubxona", "/shaxmat"
+    ]
+
+    today = date.today().isoformat()
+    xml = ['<?xml version="1.0" encoding="UTF-8"?>']
+    xml.append('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">')
+
+    for path in urls:
+        xml.append(
+            "<url>"
+            f"<loc>https://five7-maktab-portal.onrender.com{path}</loc>"
+            f"<lastmod>{today}</lastmod>"
+            "<changefreq>weekly</changefreq>"
+            "<priority>0.8</priority>"
+            "</url>"
+        )
+
+    xml.append("</urlset>")
+    response = make_response("\n".join(xml))
+    response.headers["Content-Type"] = "application/xml; charset=utf-8"
+    return response
+
 if __name__ == "__main__":
     socketio.run(app, host="0.0.0.0", port=5000, debug=False)
+
