@@ -56,27 +56,27 @@ function draw(){
   el.onclick=()=>tap(sq);
   board.appendChild(el);
  }));
- if(game.isCheckmate())statusBox.textContent="Shoh mot! O‘yin tugadi.";
- else if(game.isDraw())statusBox.textContent="Durrang! O‘yin tugadi.";
- else statusBox.textContent=(game.turn()==="w"?"Oq":"Qora")+" yuradi"+(game.isCheck()?" — Shohga shoh!":"");
+ if(game.in_checkmate())statusBox.textContent="Shoh mot! O‘yin tugadi.";
+ else if(game.in_draw())statusBox.textContent="Durrang! O‘yin tugadi.";
+ else statusBox.textContent=(game.turn()==="w"?"Oq":"Qora")+" yuradi"+(game.in_check()?" — Shohga shoh!":"");
 }
 function start(m){mode=m;game.reset();selected=null;draw();statusBox.textContent=m==="ai"?"Siz oq donalarda o‘ynaysiz.":"Oq donalar boshlaydi."}
 function reset(){if(!mode){start("ai");return}start(mode)}
 function tap(sq){
  if(!mode){statusBox.textContent="Avval o‘yin turini tanlang.";return}
- if(game.isGameOver())return;
+ if(game.game_over())return;
  if(mode==="ai"&&game.turn()==="b")return;
  const piece=game.get(sq);
  if(selected){
   const move=game.move({from:selected,to:sq,promotion:"q"});
-  if(move){selected=null;draw();if(mode==="ai"&&!game.isGameOver())setTimeout(aiMove,350);return}
+  if(move){selected=null;draw();if(mode==="ai"&&!game.game_over())setTimeout(aiMove,350);return}
  }
  if(piece&&piece.color===game.turn()){
   selected=sq;draw();
  }else{selected=null;draw()}
 }
 function aiMove(){
- if(game.isGameOver())return;
+ if(game.game_over())return;
  const moves=game.moves();
  if(!moves.length)return;
  game.move(moves[Math.floor(Math.random()*moves.length)]);
