@@ -34,6 +34,12 @@ input{padding:12px;border-radius:9px;border:1px solid #64748b;background:#1e293b
 <div class="wrap">
 <h1>♟️ 57BOYSUN SHAXMAT</h1>
 <p>Shaxmat mahoratingizni sinab ko‘ring!</p>
+<button id="telegramLoginBtn"
+onclick="telegramShaxmatLogin()"
+style="background:#1688e8;width:90%;margin:12px auto;">
+✈️ Telegram orqali kirish
+</button>
+
 
 <div class="buttons">
 <button onclick="showAiSetup()">🤖 Kompyuter bilan</button>
@@ -548,9 +554,7 @@ socket.on("connect_error",()=>{
 });
 
 draw();
+document.addEventListener("DOMContentLoaded", telegramShaxmatLogin);
 </script>
 </body>
 </html>
-
-
-<script>document.addEventListener("DOMContentLoaded", telegramShaxmatLogin);</script>
