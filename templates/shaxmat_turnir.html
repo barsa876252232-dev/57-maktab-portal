@@ -3,32 +3,35 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>57BOYSUN — Shaxmat turnirlari</title>
+<title>57BOYSUN — Turnirlar</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;padding:18px;background:#0b1425;color:white;font-family:Arial}
-.container{max-width:900px;margin:auto}
-h1,h2{text-align:center;color:#60a5fa}
+body{margin:0;padding:15px;background:#0b1425;color:white;font-family:Arial}
+.container{max-width:950px;margin:auto}
+h1,h2,h3{text-align:center;color:#60a5fa}
 .subtitle{text-align:center;color:#aab8cc}
-.card{background:#142238;padding:17px;border-radius:14px;margin:15px 0}
-input,button{padding:12px;border:0;border-radius:8px;margin:5px}
+.card{background:#142238;padding:16px;border-radius:14px;margin:15px 0}
+input,button,select{padding:12px;border:0;border-radius:8px;margin:5px}
 input{background:#263a54;color:white;width:100%}
 button{background:#167d70;color:white;cursor:pointer}
 .admin{border:1px solid #eab308}
 .tournament{background:#1e3049;padding:14px;border-radius:10px;margin:12px 0}
-small{color:#b8c7dc}
-table{width:100%;border-collapse:collapse;min-width:570px}
 .table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:500px}
 td,th{padding:10px;border-bottom:1px solid #293b54;text-align:center}
 .points{color:#4ade80;font-weight:bold}
 .back{display:block;text-align:center;margin:22px;color:#60a5fa}
-.empty{text-align:center;color:#aab8cc;padding:20px}
+small{color:#b8c7dc}
+.round{background:#263a54;padding:12px;border-radius:10px;margin:12px 0}
+.game{padding:10px;border-bottom:1px solid #40516a}
+.result{color:#4ade80;font-weight:bold}
 </style>
 </head>
 <body>
 <div class="container">
+
 <h1>🏆 57BOYSUN TURNIRLARI</h1>
-<p class="subtitle">Turnirlarda qatnashing va mahoratingizni namoyish eting!</p>
+<p class="subtitle">Ishtirok eting, raqiblar bilan bellashing va g'olib bo'ling!</p>
 
 {% if admin %}
 <div class="card admin">
@@ -43,12 +46,14 @@ td,th{padding:10px;border-bottom:1px solid #293b54;text-align:center}
 
 <div class="card">
 <h2>🏆 Turnirlar</h2>
+
 {% for t in turnirlar %}
 <div class="tournament">
 <h3>{{ t.nom }}</h3>
 <p>📅 {{ t.sana }}</p>
 <p>📌 Holati: <b>{{ t.holat }}</b></p>
 <p>👥 Ishtirokchilar: {{ t.qatnashchilar }}</p>
+
 {% if telegram_id and t.holat == 'Ochiq' %}
 <form method="POST" action="/shaxmat/turnir/{{ t.id }}/qatnashish">
 <button type="submit">🙋 Turnirga qatnashish</button>
@@ -56,24 +61,101 @@ td,th{padding:10px;border-bottom:1px solid #293b54;text-align:center}
 {% elif not telegram_id %}
 <p><small>Qatnashish uchun Telegram orqali shaxmatga kiring.</small></p>
 {% endif %}
+
 {% if admin %}
 <form method="POST" action="/shaxmat/turnir/{{ t.id }}/holat">
 <button name="holat" value="Boshlandi">▶️ Boshlash</button>
 <button name="holat" value="Yakunlandi">🏁 Yakunlash</button>
 <button name="holat" value="Ochiq">🔓 Qayta ochish</button>
 </form>
+
+{% if t.holat == 'Boshlandi' and not t.juftlik_yaratilgan %}
+<form method="POST" action="/shaxmat/turnir/{{ t.id }}/juftlik-yaratish">
+<button type="submit">♟️ Raundlar va juftliklarni yaratish</button>
+</form>
+{% endif %}
+{% endif %}
+
+<h3>👥 Ishtirokchilar</h3>
+<div class="table-wrap">
+<table>
+<tr><th>№</th><th>Ism</th></tr>
+{% for p in t.ishtirokchilar %}
+<tr><td>{{ loop.index }}</td><td>{{ p.ism }}</td></tr>
+{% else %}
+<tr><td colspan="2">Hozircha ishtirokchi yo'q.</td></tr>
+{% endfor %}
+</table>
+</div>
+
+{% if t.rounds %}
+<h3>♟️ Raundlar va o'yinlar</h3>
+{% for raund, games in t.rounds.items() %}
+<div class="round">
+<h3>{{ raund }}-RAUND</h3>
+{% for g in games %}
+<div class="game">
+<p>{{ g.oq_ism }} — {{ g.qora_ism }}</p>
+{% if g.qora_id is none %}
+<p class="result">Dam olish — 1 ochko</p>
+{% else %}
+<p class="result">
+{% if g.natija == 'Kutilmoqda' %}
+Natija kutilmoqda
+{% else %}
+Natija: {{ g.natija }}
+{% endif %}
+</p>
+{% if admin %}
+<form method="POST" action="/shaxmat/turnir/{{ t.id }}/natija/{{ g.id }}">
+<select name="natija" required>
+<option value="">Natijani tanlang</option>
+<option value="1-0">Oq g'alaba</option>
+<option value="0-1">Qora g'alaba</option>
+<option value="1/2-1/2">Durang</option>
+</select>
+<button type="submit">Natijani saqlash</button>
+</form>
+{% endif %}
 {% endif %}
 </div>
+{% endfor %}
+</div>
+{% endfor %}
+{% endif %}
+
+<h3>🥇 Turnir reytingi</h3>
+<div class="table-wrap">
+<table>
+<tr><th>O'rin</th><th>Ism</th><th>Ochko</th><th>G'alaba</th></tr>
+{% for o in t.jadval %}
+<tr>
+<td>{{ loop.index }}</td>
+<td>{{ o.ism }}</td>
+<td class="points">{{ "%.1f"|format(o.ochko) }}</td>
+<td>{{ o.galaba }}</td>
+</tr>
 {% else %}
-<p class="empty">Hozircha turnirlar yaratilmagan.</p>
+<tr><td colspan="4">Reyting hali shakllanmagan.</td></tr>
+{% endfor %}
+</table>
+</div>
+
+{% if t.holat == 'Yakunlandi' and t.jadval %}
+<p class="result">🏆 G'olib: {{ t.jadval[0].ism }} — {{ "%.1f"|format(t.jadval[0].ochko) }} ochko</p>
+{% endif %}
+
+</div>
+{% else %}
+<p>Hozircha turnirlar yaratilmagan.</p>
 {% endfor %}
 </div>
 
 <div class="card">
-<h2>♟ Umumiy reyting</h2>
+<h2>♟ Umumiy shaxmat reytingi</h2>
 <div class="table-wrap">
 <table>
-<tr><th>O‘rin / Ism</th><th>O‘yin</th><th>G‘alaba</th><th>Durang</th><th>Mag‘lubiyat</th><th>Ochko</th></tr>
+<tr><th>O'rin / Ism</th><th>O'yin</th><th>G'alaba</th><th>Durang</th><th>Mag'lubiyat</th><th>Ochko</th></tr>
 {% for o in reyting %}
 <tr>
 <td>{{ loop.index }}. {{ o[0] }}</td>
@@ -81,11 +163,12 @@ td,th{padding:10px;border-bottom:1px solid #293b54;text-align:center}
 <td class="points">{{ "%.1f"|format(o[5]) }}</td>
 </tr>
 {% else %}
-<tr><td colspan="6" class="empty">Hozircha reytingda o‘yinchilar yo‘q.</td></tr>
+<tr><td colspan="6">Hozircha reytingda o'yinchilar yo'q.</td></tr>
 {% endfor %}
 </table>
 </div>
 </div>
+
 <a class="back" href="/shaxmat">← Shaxmatga qaytish</a>
 </div>
 </body>

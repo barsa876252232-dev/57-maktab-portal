@@ -95,6 +95,28 @@ def turnir_bazasini_yaratish():
 turnir_bazasini_yaratish()
 
 
+
+def turnir_jadval_bazasini_yaratish():
+    conn = shaxmat_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS turnir_oyinlari (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            turnir_id INTEGER NOT NULL,
+            raund INTEGER NOT NULL,
+            oq_id INTEGER NOT NULL,
+            qora_id INTEGER,
+            oq_ism TEXT NOT NULL,
+            qora_ism TEXT NOT NULL,
+            natija TEXT DEFAULT 'Kutilmoqda'
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+
+turnir_jadval_bazasini_yaratish()
+
+
 def turnir_admin():
     return session.get("shaxmat_telegram_id") == TURNIR_ADMIN_ID
 
@@ -1020,6 +1042,7 @@ def fayl_hajmi_xatosi(error):
 # ==========================================
 
 
+
 @app.route("/shaxmat/turnir")
 def shaxmat_turnir():
     conn = shaxmat_db()
@@ -1030,7 +1053,7 @@ def shaxmat_turnir():
         ORDER BY ochko DESC, galaba DESC, ism ASC
     """).fetchall()
 
-    turnirlar = conn.execute("""
+    turnir_rows = conn.execute("""
         SELECT t.id, t.nom, t.sana, t.holat,
                COUNT(i.telegram_id) AS qatnashchilar
         FROM shaxmat_turnirlar t
@@ -1038,6 +1061,70 @@ def shaxmat_turnir():
         GROUP BY t.id
         ORDER BY t.id DESC
     """).fetchall()
+
+    turnirlar = []
+
+    for t in turnir_rows:
+        tid = t["id"]
+
+        participants = conn.execute("""
+            SELECT telegram_id, ism
+            FROM turnir_ishtirokchilari
+            WHERE turnir_id=?
+            ORDER BY ism COLLATE NOCASE
+        """, (tid,)).fetchall()
+
+        games = conn.execute("""
+            SELECT * FROM turnir_oyinlari
+            WHERE turnir_id=?
+            ORDER BY raund, id
+        """, (tid,)).fetchall()
+
+        scores = {}
+        for player in participants:
+            scores[player["telegram_id"]] = {
+                "ism": player["ism"],
+                "ochko": 0.0,
+                "galaba": 0
+            }
+
+        rounds = {}
+        for game in games:
+            r = game["raund"]
+            rounds.setdefault(r, []).append(game)
+
+            result = game["natija"]
+            oq = game["oq_id"]
+            qora = game["qora_id"]
+
+            if result == "1-0" and oq in scores:
+                scores[oq]["ochko"] += 1
+                scores[oq]["galaba"] += 1
+            elif result == "0-1" and qora in scores:
+                scores[qora]["ochko"] += 1
+                scores[qora]["galaba"] += 1
+            elif result == "1/2-1/2":
+                if oq in scores:
+                    scores[oq]["ochko"] += 0.5
+                if qora in scores:
+                    scores[qora]["ochko"] += 0.5
+
+        jadval = sorted(
+            scores.values(),
+            key=lambda x: (-x["ochko"], -x["galaba"], x["ism"])
+        )
+
+        turnirlar.append({
+            "id": tid,
+            "nom": t["nom"],
+            "sana": t["sana"],
+            "holat": t["holat"],
+            "qatnashchilar": t["qatnashchilar"],
+            "ishtirokchilar": participants,
+            "rounds": rounds,
+            "jadval": jadval,
+            "juftlik_yaratilgan": len(games) > 0
+        })
 
     telegram_id = session.get("shaxmat_telegram_id")
     admin = turnir_admin()
@@ -1050,6 +1137,131 @@ def shaxmat_turnir():
         admin=admin,
         telegram_id=telegram_id
     )
+
+
+@app.route("/shaxmat/turnir/<int:turnir_id>/juftlik-yaratish", methods=["POST"])
+def turnir_juftlik_yaratish(turnir_id):
+    if not turnir_admin():
+        abort(403)
+
+    conn = shaxmat_db()
+
+    turnir = conn.execute(
+        "SELECT holat FROM shaxmat_turnirlar WHERE id=?",
+        (turnir_id,)
+    ).fetchone()
+
+    if not turnir or turnir["holat"] != "Boshlandi":
+        conn.close()
+        abort(400)
+
+    mavjud = conn.execute(
+        "SELECT COUNT(*) FROM turnir_oyinlari WHERE turnir_id=?",
+        (turnir_id,)
+    ).fetchone()[0]
+
+    if mavjud:
+        conn.close()
+        return redirect(url_for("shaxmat_turnir"))
+
+    players = conn.execute("""
+        SELECT telegram_id, ism
+        FROM turnir_ishtirokchilari
+        WHERE turnir_id=?
+        ORDER BY ism COLLATE NOCASE
+    """, (turnir_id,)).fetchall()
+
+    if len(players) < 2:
+        conn.close()
+        return redirect(url_for("shaxmat_turnir"))
+
+    # Aylana tizimida barcha ishtirokchilar o'zaro o'ynaydi.
+    rotation = list(players)
+
+    if len(rotation) % 2:
+        rotation.append(None)
+
+    total = len(rotation)
+    rounds_count = total - 1
+
+    for round_no in range(1, rounds_count + 1):
+        for i in range(total // 2):
+            a = rotation[i]
+            b = rotation[total - 1 - i]
+
+            if a is None and b is None:
+                continue
+
+            if a is None:
+                conn.execute("""
+                    INSERT INTO turnir_oyinlari
+                    (turnir_id, raund, oq_id, qora_id,
+                     oq_ism, qora_ism, natija)
+                    VALUES (?, ?, ?, NULL, ?, 'Dam olish', '1-0')
+                """, (
+                    turnir_id, round_no,
+                    b["telegram_id"], b["ism"]
+                ))
+                continue
+
+            if b is None:
+                conn.execute("""
+                    INSERT INTO turnir_oyinlari
+                    (turnir_id, raund, oq_id, qora_id,
+                     oq_ism, qora_ism, natija)
+                    VALUES (?, ?, ?, NULL, ?, 'Dam olish', '1-0')
+                """, (
+                    turnir_id, round_no,
+                    a["telegram_id"], a["ism"]
+                ))
+                continue
+
+            # Ranglarni raundlar bo'yicha almashtirish.
+            oq, qora = (a, b) if round_no % 2 else (b, a)
+
+            conn.execute("""
+                INSERT INTO turnir_oyinlari
+                (turnir_id, raund, oq_id, qora_id, oq_ism, qora_ism)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (
+                turnir_id, round_no,
+                oq["telegram_id"], qora["telegram_id"],
+                oq["ism"], qora["ism"]
+            ))
+
+        # Birinchi o'yinchi joyida qoladi, qolganlar aylanadi.
+        rotation = [rotation[0]] + [rotation[-1]] + rotation[1:-1]
+
+    conn.commit()
+    conn.close()
+    return redirect(url_for("shaxmat_turnir"))
+
+
+@app.route(
+    "/shaxmat/turnir/<int:turnir_id>/natija/<int:oyin_id>",
+    methods=["POST"]
+)
+def turnir_natija_kiritish(turnir_id, oyin_id):
+    if not turnir_admin():
+        abort(403)
+
+    natija = request.form.get("natija")
+    if natija not in ("1-0", "0-1", "1/2-1/2"):
+        abort(400)
+
+    conn = shaxmat_db()
+
+    conn.execute("""
+        UPDATE turnir_oyinlari
+        SET natija=?
+        WHERE id=? AND turnir_id=? AND qora_id IS NOT NULL
+    """, (natija, oyin_id, turnir_id))
+
+    conn.commit()
+    conn.close()
+
+    return redirect(url_for("shaxmat_turnir"))
+
 
 @app.route("/shaxmat")
 def shaxmat():
