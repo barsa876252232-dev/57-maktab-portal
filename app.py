@@ -145,7 +145,7 @@ def shaxmat_telegram_login():
     conn.close()
 
     session["shaxmat_telegram_id"] = telegram_id
-    return jsonify({"success": True, "ism": ism})
+    return jsonify({"success": True, "ism": ism, "telegram_id": telegram_id})
 
 
 app.secret_key = os.environ.get(

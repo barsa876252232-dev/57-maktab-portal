@@ -113,7 +113,7 @@ async function telegramShaxmatLogin(){
         }
 
         document.getElementById("status").textContent =
-            "Xush kelibsiz, " + data.ism + "!";
+            "Xush kelibsiz, " + data.ism + "! Telegram ID: " + data.telegram_id;
         socket.connect();
         return true;
     }catch(error){
