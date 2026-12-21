@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>57BOYSUN — Shaxmat turnirlari</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:18px;background:#0b1425;color:white;font-family:Arial}
+.container{max-width:900px;margin:auto}
+h1,h2{text-align:center;color:#60a5fa}
+.subtitle{text-align:center;color:#aab8cc}
+.card{background:#142238;padding:17px;border-radius:14px;margin:15px 0}
+input,button{padding:12px;border:0;border-radius:8px;margin:5px}
+input{background:#263a54;color:white;width:100%}
+button{background:#167d70;color:white;cursor:pointer}
+.admin{border:1px solid #eab308}
+.tournament{background:#1e3049;padding:14px;border-radius:10px;margin:12px 0}
+small{color:#b8c7dc}
+table{width:100%;border-collapse:collapse;min-width:570px}
+.table-wrap{overflow-x:auto}
+td,th{padding:10px;border-bottom:1px solid #293b54;text-align:center}
+.points{color:#4ade80;font-weight:bold}
+.back{display:block;text-align:center;margin:22px;color:#60a5fa}
+.empty{text-align:center;color:#aab8cc;padding:20px}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>🏆 57BOYSUN TURNIRLARI</h1>
+<p class="subtitle">Turnirlarda qatnashing va mahoratingizni namoyish eting!</p>
+
+{% if admin %}
+<div class="card admin">
+<h2>👑 Admin paneli</h2>
+<form method="POST" action="/shaxmat/turnir/yaratish">
+<input name="nom" maxlength="100" placeholder="Turnir nomi" required>
+<input type="datetime-local" name="sana" required>
+<button type="submit">➕ Turnir yaratish</button>
+</form>
+</div>
+{% endif %}
+
+<div class="card">
+<h2>🏆 Turnirlar</h2>
+{% for t in turnirlar %}
+<div class="tournament">
+<h3>{{ t.nom }}</h3>
+<p>📅 {{ t.sana }}</p>
+<p>📌 Holati: <b>{{ t.holat }}</b></p>
+<p>👥 Ishtirokchilar: {{ t.qatnashchilar }}</p>
+{% if telegram_id and t.holat == 'Ochiq' %}
+<form method="POST" action="/shaxmat/turnir/{{ t.id }}/qatnashish">
+<button type="submit">🙋 Turnirga qatnashish</button>
+</form>
+{% elif not telegram_id %}
+<p><small>Qatnashish uchun Telegram orqali shaxmatga kiring.</small></p>
+{% endif %}
+{% if admin %}
+<form method="POST" action="/shaxmat/turnir/{{ t.id }}/holat">
+<button name="holat" value="Boshlandi">▶️ Boshlash</button>
+<button name="holat" value="Yakunlandi">🏁 Yakunlash</button>
+<button name="holat" value="Ochiq">🔓 Qayta ochish</button>
+</form>
+{% endif %}
+</div>
+{% else %}
+<p class="empty">Hozircha turnirlar yaratilmagan.</p>
+{% endfor %}
+</div>
+
+<div class="card">
+<h2>♟ Umumiy reyting</h2>
+<div class="table-wrap">
+<table>
+<tr><th>O‘rin / Ism</th><th>O‘yin</th><th>G‘alaba</th><th>Durang</th><th>Mag‘lubiyat</th><th>Ochko</th></tr>
+{% for o in reyting %}
+<tr>
+<td>{{ loop.index }}. {{ o[0] }}</td>
+<td>{{ o[1] }}</td><td>{{ o[2] }}</td><td>{{ o[3] }}</td><td>{{ o[4] }}</td>
+<td class="points">{{ "%.1f"|format(o[5]) }}</td>
+</tr>
+{% else %}
+<tr><td colspan="6" class="empty">Hozircha reytingda o‘yinchilar yo‘q.</td></tr>
+{% endfor %}
+</table>
+</div>
+</div>
+<a class="back" href="/shaxmat">← Shaxmatga qaytish</a>
+</div>
+</body>
+</html>

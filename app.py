@@ -64,6 +64,107 @@ def shaxmat_bazasini_yaratish():
 shaxmat_bazasini_yaratish()
 
 
+# ==========================================
+# SHAXMAT TURNIRLARI
+# ==========================================
+
+TURNIR_ADMIN_ID = 8074890542
+
+def turnir_bazasini_yaratish():
+    conn = shaxmat_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS shaxmat_turnirlar (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nom TEXT NOT NULL,
+            sana TEXT NOT NULL,
+            holat TEXT DEFAULT 'Ochiq',
+            yaratilgan TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS turnir_ishtirokchilari (
+            turnir_id INTEGER NOT NULL,
+            telegram_id INTEGER NOT NULL,
+            ism TEXT NOT NULL,
+            PRIMARY KEY (turnir_id, telegram_id)
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+turnir_bazasini_yaratish()
+
+
+def turnir_admin():
+    return session.get("shaxmat_telegram_id") == TURNIR_ADMIN_ID
+
+
+@app.route("/shaxmat/turnir/yaratish", methods=["POST"])
+def turnir_yaratish():
+    if not turnir_admin():
+        abort(403)
+
+    nom = request.form.get("nom", "").strip()
+    sana = request.form.get("sana", "").strip()
+
+    if nom and sana:
+        conn = shaxmat_db()
+        conn.execute(
+            "INSERT INTO shaxmat_turnirlar (nom, sana) VALUES (?, ?)",
+            (nom[:100], sana)
+        )
+        conn.commit()
+        conn.close()
+
+    return redirect(url_for("shaxmat_turnir"))
+
+
+@app.route("/shaxmat/turnir/<int:turnir_id>/qatnashish", methods=["POST"])
+def turnir_qatnashish(turnir_id):
+    telegram_id = session.get("shaxmat_telegram_id")
+    if not telegram_id:
+        return redirect(url_for("shaxmat"))
+
+    conn = shaxmat_db()
+    turnir = conn.execute(
+        "SELECT holat FROM shaxmat_turnirlar WHERE id=?",
+        (turnir_id,)
+    ).fetchone()
+    player = conn.execute(
+        "SELECT ism FROM shaxmatchilar WHERE telegram_id=?",
+        (telegram_id,)
+    ).fetchone()
+
+    if turnir and turnir["holat"] == "Ochiq" and player:
+        conn.execute("""
+            INSERT OR IGNORE INTO turnir_ishtirokchilari
+            (turnir_id, telegram_id, ism) VALUES (?, ?, ?)
+        """, (turnir_id, telegram_id, player["ism"]))
+        conn.commit()
+
+    conn.close()
+    return redirect(url_for("shaxmat_turnir"))
+
+
+@app.route("/shaxmat/turnir/<int:turnir_id>/holat", methods=["POST"])
+def turnir_holat(turnir_id):
+    if not turnir_admin():
+        abort(403)
+
+    holat = request.form.get("holat")
+    if holat not in ("Boshlandi", "Yakunlandi", "Ochiq"):
+        abort(400)
+
+    conn = shaxmat_db()
+    conn.execute(
+        "UPDATE shaxmat_turnirlar SET holat=? WHERE id=?",
+        (holat, turnir_id)
+    )
+    conn.commit()
+    conn.close()
+    return redirect(url_for("shaxmat_turnir"))
+
+
 
 
 # ==========================================
@@ -918,21 +1019,37 @@ def fayl_hajmi_xatosi(error):
 # SHAXMAT TURNIR JADVALI
 # ==========================================
 
+
 @app.route("/shaxmat/turnir")
 def shaxmat_turnir():
     conn = shaxmat_db()
-    oyinchilar = conn.execute("""
+
+    reyting = conn.execute("""
         SELECT ism, oyinlar, galaba, durang, maglubiyat, ochko
         FROM shaxmatchilar
         ORDER BY ochko DESC, galaba DESC, ism ASC
     """).fetchall()
+
+    turnirlar = conn.execute("""
+        SELECT t.id, t.nom, t.sana, t.holat,
+               COUNT(i.telegram_id) AS qatnashchilar
+        FROM shaxmat_turnirlar t
+        LEFT JOIN turnir_ishtirokchilari i ON i.turnir_id=t.id
+        GROUP BY t.id
+        ORDER BY t.id DESC
+    """).fetchall()
+
+    telegram_id = session.get("shaxmat_telegram_id")
+    admin = turnir_admin()
     conn.close()
 
     return render_template(
         "shaxmat_turnir.html",
-        oyinchilar=oyinchilar
+        reyting=reyting,
+        turnirlar=turnirlar,
+        admin=admin,
+        telegram_id=telegram_id
     )
-
 
 @app.route("/shaxmat")
 def shaxmat():
