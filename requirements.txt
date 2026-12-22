@@ -3,3 +3,4 @@ gunicorn
 Flask-SocketIO
 simple-websocket
 python-chess
+psycopg2-binary

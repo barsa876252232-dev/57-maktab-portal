@@ -38,17 +38,57 @@ app = Flask(__name__)
 SHAXMAT_DB = "shaxmat.db"
 
 
+class PostgreSQLConnection:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def execute(self, query, params=None):
+        query = query.replace("?", "%s")
+
+        if query.lstrip().upper().startswith("INSERT OR IGNORE INTO"):
+            query = query.replace(
+                "INSERT OR IGNORE INTO",
+                "INSERT INTO",
+                1
+            )
+            query = query.rstrip().rstrip(";") + " ON CONFLICT DO NOTHING"
+
+        cursor = self.conn.cursor()
+        cursor.execute(query, params or ())
+        return cursor
+
+    def commit(self):
+        self.conn.commit()
+
+    def close(self):
+        self.conn.close()
+
+
 def shaxmat_db():
-    conn = sqlite3.connect(SHAXMAT_DB)
-    conn.row_factory = sqlite3.Row
-    return conn
+    import psycopg2
+    from psycopg2.extras import DictCursor
+
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        raise RuntimeError("DATABASE_URL sozlanmagan.")
+
+    database_url = database_url.replace(
+        "postgres://", "postgresql://", 1
+    )
+
+    conn = psycopg2.connect(
+        database_url,
+        cursor_factory=DictCursor,
+        connect_timeout=10
+    )
+    return PostgreSQLConnection(conn)
 
 
 def shaxmat_bazasini_yaratish():
     conn = shaxmat_db()
     conn.execute("""
         CREATE TABLE IF NOT EXISTS shaxmatchilar (
-            telegram_id INTEGER PRIMARY KEY,
+            telegram_id BIGINT PRIMARY KEY,
             ism TEXT NOT NULL,
             oyinlar INTEGER DEFAULT 0,
             galaba INTEGER DEFAULT 0,
@@ -74,7 +114,7 @@ def turnir_bazasini_yaratish():
     conn = shaxmat_db()
     conn.execute("""
         CREATE TABLE IF NOT EXISTS shaxmat_turnirlar (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             nom TEXT NOT NULL,
             sana TEXT NOT NULL,
             holat TEXT DEFAULT 'Ochiq',
@@ -84,7 +124,7 @@ def turnir_bazasini_yaratish():
     conn.execute("""
         CREATE TABLE IF NOT EXISTS turnir_ishtirokchilari (
             turnir_id INTEGER NOT NULL,
-            telegram_id INTEGER NOT NULL,
+            telegram_id BIGINT NOT NULL,
             ism TEXT NOT NULL,
             PRIMARY KEY (turnir_id, telegram_id)
         )
@@ -100,11 +140,11 @@ def turnir_jadval_bazasini_yaratish():
     conn = shaxmat_db()
     conn.execute("""
         CREATE TABLE IF NOT EXISTS turnir_oyinlari (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             turnir_id INTEGER NOT NULL,
             raund INTEGER NOT NULL,
-            oq_id INTEGER NOT NULL,
-            qora_id INTEGER,
+            oq_id BIGINT NOT NULL,
+            qora_id BIGINT,
             oq_ism TEXT NOT NULL,
             qora_ism TEXT NOT NULL,
             natija TEXT DEFAULT 'Kutilmoqda'
@@ -1071,7 +1111,7 @@ def shaxmat_turnir():
             SELECT telegram_id, ism
             FROM turnir_ishtirokchilari
             WHERE turnir_id=?
-            ORDER BY ism COLLATE NOCASE
+            ORDER BY LOWER(ism)
         """, (tid,)).fetchall()
 
         games = conn.execute("""
@@ -1168,7 +1208,7 @@ def turnir_juftlik_yaratish(turnir_id):
         SELECT telegram_id, ism
         FROM turnir_ishtirokchilari
         WHERE turnir_id=?
-        ORDER BY ism COLLATE NOCASE
+        ORDER BY LOWER(ism)
     """, (turnir_id,)).fetchall()
 
     if len(players) < 2:
