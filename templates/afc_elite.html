@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>57BOYSUN | AFC Elite</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101827;color:#f1f5f9;font-family:Arial,sans-serif;padding:18px}
+.container{max-width:900px;margin:auto}
+h1{color:#fbbf24;text-align:center}
+.card{background:#1e293b;padding:18px;border-radius:14px;margin:16px 0}
+.muted{color:#94a3b8}
+table{width:100%;border-collapse:collapse}
+th,td{padding:11px 7px;text-align:left;border-bottom:1px solid #334155}
+th{color:#fbbf24}
+button{background:#eab308;color:#111827;border:0;padding:11px 15px;border-radius:8px;font-weight:bold;cursor:pointer}
+input,select{padding:11px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:white;max-width:100%}
+form{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+a{color:#fbbf24}
+.points{font-weight:bold;color:#fbbf24}
+@media(max-width:600px){body{padding:10px}.card{padding:12px}th,td{font-size:13px;padding:8px 4px}}
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>🏆 57BOYSUN AFC ELITE</h1>
+
+<div class="card">
+<h2>{{ turnir.nom }}</h2>
+<p class="muted">📅 {{ turnir.sana }}</p>
+<p>Holati: <b>{{ turnir.holat }}</b></p>
+<p>Format: 32 ishtirokchi · 8 tur · Top-16 pley-off</p>
+<p>G‘alaba — 1 ochko | Durang — 0.5 ochko | Mag‘lubiyat — 0</p>
+</div>
+
+<div class="card">
+<h2>📊 Turnir jadvali</h2>
+{% if jadval %}
+<table>
+<thead>
+<tr><th>O‘rin</th><th>Shaxmatchi</th><th>Ochko</th><th>G‘alaba</th></tr>
+</thead>
+<tbody>
+{% for p in jadval %}
+<tr>
+<td>{{ loop.index }}</td>
+<td>{{ p.ism }} {% if loop.index <= 16 %}⭐{% endif %}</td>
+<td class="points">{{ p.ochko }}</td>
+<td>{{ p.galaba }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p class="muted">Hozircha jadval bo‘sh.</p>
+{% endif %}
+</div>
+
+{% if admin %}
+<div class="card">
+<h2>⚙️ Admin boshqaruvi</h2>
+<form method="POST" action="/shaxmat/afc/{{ turnir.id }}/boshlash">
+<button type="submit">Turnirni boshlash</button>
+</form>
+<form method="POST" action="/shaxmat/afc/{{ turnir.id }}/keyingi-tur">
+<button type="submit">Keyingi turni yaratish</button>
+</form>
+<p class="muted">Keyingi tur faqat avvalgi turning barcha natijalari kiritilgandan so‘ng yaratiladi.</p>
+</div>
+{% endif %}
+
+<p><a href="/shaxmat/turnir">← Turnirlarga qaytish</a></p>
+
+</div>
+
+<div style="text-align:center;margin:20px 0">
+  <a href="{{ url_for('afc_oyinlarni_kuzatish', turnir_id=turnir.id) }}"
+     style="display:inline-block;padding:13px 22px;background:#1769aa;color:white;
+     border-radius:10px;text-decoration:none;font-weight:bold">
+    👁️ O‘yinlarni kuzatish
+  </a>
+</div>
+
+</body>
+</html>

@@ -157,6 +157,21 @@ def turnir_jadval_bazasini_yaratish():
 turnir_jadval_bazasini_yaratish()
 
 
+def turnir_kuzatuv_ustunini_yaratish():
+    conn = shaxmat_db()
+    try:
+        conn.execute("""
+            ALTER TABLE turnir_oyinlari
+            ADD COLUMN IF NOT EXISTS xona_kodi TEXT
+        """)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+turnir_kuzatuv_ustunini_yaratish()
+
+
 def turnir_admin():
     return session.get("shaxmat_telegram_id") == TURNIR_ADMIN_ID
 
@@ -1551,12 +1566,144 @@ def shaxmat_yurish(data):
 
         if tugadi:
             shaxmat_natijasini_saqlash(xona, natija)
+            if xona.get("turnir_oyin_id"):
+                conn = shaxmat_db()
+                try:
+                    conn.execute("""
+                        UPDATE turnir_oyinlari
+                        SET natija=?
+                        WHERE id=? AND natija='Kutilmoqda'
+                    """, (natija, xona["turnir_oyin_id"]))
+                    conn.commit()
+                finally:
+                    conn.close()
 
     emit("raqib_yurdi", {
         "fen": fen,
         "tugadi": tugadi,
         "natija": natija
     }, to=kod, include_self=False)
+
+
+
+@socketio.on("turnir_oyiniga_qoshilish")
+def turnir_oyiniga_qoshilish(data):
+    data = data or {}
+    oyin_id = data.get("oyin_id")
+    user_id = shaxmat_foydalanuvchilar.get(request.sid)
+
+    if not user_id:
+        emit("shaxmat_xatosi", {"xabar": "O'yinchi akkauntiga kiring."})
+        return
+
+    conn = shaxmat_db()
+    game = conn.execute("""
+        SELECT id, turnir_id, oq_id, qora_id, oq_ism, qora_ism,
+               natija, xona_kodi
+        FROM turnir_oyinlari WHERE id=?
+    """, (oyin_id,)).fetchone()
+
+    if not game or user_id not in (game["oq_id"], game["qora_id"]):
+        conn.close()
+        emit("shaxmat_xatosi", {"xabar": "Siz bu o'yin ishtirokchisi emassiz."})
+        return
+
+    if game["natija"] != "Kutilmoqda":
+        conn.close()
+        emit("shaxmat_xatosi", {"xabar": "Bu o'yin yakunlangan."})
+        return
+
+    with shaxmat_lock:
+        kod = game["xona_kodi"]
+
+        if not kod:
+            kod = yangi_xona_kodi()
+            conn.execute(
+                "UPDATE turnir_oyinlari SET xona_kodi=? WHERE id=?",
+                (kod, oyin_id)
+            )
+            conn.commit()
+
+            shaxmat_xonalari[kod] = {
+                "board": chess.Board(),
+                "players": {},
+                "sids": {},
+                "users": {},
+                "scored": False,
+                "turnir_oyin_id": oyin_id,
+                "turnir_id": game["turnir_id"]
+            }
+
+        xona = shaxmat_xonalari.get(kod)
+
+        if not xona:
+            conn.close()
+            emit("shaxmat_xatosi", {
+                "xabar": "O'yin xonasi server qayta ishga tushgani sababli mavjud emas. Admin bilan bog'laning."
+            })
+            return
+
+        rang = "white" if user_id == game["oq_id"] else "black"
+
+        if rang in xona["sids"] and xona["sids"][rang] != request.sid:
+            conn.close()
+            emit("shaxmat_xatosi", {"xabar": "Bu o'yinchi boshqa qurilmada ulangan."})
+            return
+
+        join_room(kod)
+        xona["players"][request.sid] = rang
+        xona["sids"][rang] = request.sid
+        xona["users"][rang] = user_id
+
+        fen = xona["board"].fen()
+
+    conn.close()
+
+    emit("turnir_xonaga_kirdingiz", {
+        "kod": kod,
+        "rang": rang,
+        "fen": fen,
+        "oq": game["oq_ism"],
+        "qora": game["qora_ism"]
+    })
+
+    if len(xona["players"]) == 2:
+        emit("raqib_kirdi", {"xabar": "Ikkala o'yinchi ham tayyor."}, to=kod)
+
+
+@socketio.on("turnir_tomosha_qilish")
+def turnir_tomosha_qilish(data):
+    data = data or {}
+    oyin_id = data.get("oyin_id")
+
+    conn = shaxmat_db()
+    game = conn.execute("""
+        SELECT id, oq_ism, qora_ism, natija, xona_kodi
+        FROM turnir_oyinlari WHERE id=?
+    """, (oyin_id,)).fetchone()
+    conn.close()
+
+    if not game or not game["xona_kodi"]:
+        emit("shaxmat_xatosi", {"xabar": "O'yin hali boshlanmagan."})
+        return
+
+    kod = game["xona_kodi"]
+
+    with shaxmat_lock:
+        xona = shaxmat_xonalari.get(kod)
+        if not xona:
+            emit("shaxmat_xatosi", {"xabar": "Jonli o'yin xonasi topilmadi."})
+            return
+
+        join_room(kod)
+        fen = xona["board"].fen()
+
+    emit("kuzatuv_yangilanish", {
+        "fen": fen,
+        "oq": game["oq_ism"],
+        "qora": game["qora_ism"],
+        "natija": game["natija"]
+    })
 
 
 @socketio.on("disconnect")
@@ -1630,4 +1777,390 @@ def sitemap_xml():
 
 if __name__ == "__main__":
     socketio.run(app, host="0.0.0.0", port=5000, debug=False)
+
+
+# ==========================================
+# 57BOYSUN AFC ELITE TURNIR TIZIMI
+# ==========================================
+
+from afc_elite.db import (
+    afc_turnir_yaratish,
+    afc_keyingi_turni_yaratish,
+    afc_jadval
+)
+
+
+@app.route("/shaxmat/afc/yaratish", methods=["POST"])
+def afc_yaratish():
+    if not turnir_admin():
+        abort(403)
+
+    nom = request.form.get("nom", "").strip()
+    sana = request.form.get("sana", "").strip()
+
+    if not nom or not sana:
+        abort(400)
+
+    conn = shaxmat_db()
+    afc_turnir_yaratish(conn, nom, sana)
+    conn.close()
+
+    return redirect(url_for("shaxmat_turnir"))
+
+
+@app.route("/shaxmat/afc/<int:turnir_id>/qatnashish", methods=["POST"])
+def afc_qatnashish(turnir_id):
+    telegram_id = session.get("shaxmat_telegram_id")
+
+    if not telegram_id:
+        abort(403)
+
+    conn = shaxmat_db()
+
+    turnir = conn.execute("""
+        SELECT holat, turnir_turi
+        FROM shaxmat_turnirlar
+        WHERE id=?
+    """, (turnir_id,)).fetchone()
+
+    if not turnir or turnir["turnir_turi"] != "afc_elite":
+        conn.close()
+        abort(404)
+
+    if turnir["holat"] != "Ochiq":
+        conn.close()
+        abort(400)
+
+    player = conn.execute("""
+        SELECT ism FROM shaxmatchilar
+        WHERE telegram_id=?
+    """, (telegram_id,)).fetchone()
+
+    if not player:
+        conn.close()
+        abort(400)
+
+    count = conn.execute("""
+        SELECT COUNT(*) AS son
+        FROM turnir_ishtirokchilari
+        WHERE turnir_id=?
+    """, (turnir_id,)).fetchone()["son"]
+
+    exists = conn.execute("""
+        SELECT telegram_id
+        FROM turnir_ishtirokchilari
+        WHERE turnir_id=? AND telegram_id=?
+    """, (turnir_id, telegram_id)).fetchone()
+
+    if not exists:
+        if count >= 32:
+            conn.close()
+            abort(400)
+
+        conn.execute("""
+            INSERT INTO turnir_ishtirokchilari
+            (turnir_id, telegram_id, ism)
+            VALUES (?, ?, ?)
+        """, (turnir_id, telegram_id, player["ism"]))
+
+    conn.commit()
+    conn.close()
+
+    return redirect(url_for("shaxmat_turnir"))
+
+
+@app.route("/shaxmat/afc/<int:turnir_id>/boshlash", methods=["POST"])
+def afc_boshlash(turnir_id):
+    if not turnir_admin():
+        abort(403)
+
+    conn = shaxmat_db()
+
+    count = conn.execute("""
+        SELECT COUNT(*) AS son
+        FROM turnir_ishtirokchilari
+        WHERE turnir_id=?
+    """, (turnir_id,)).fetchone()["son"]
+
+    turnir = conn.execute("""
+        SELECT holat, turnir_turi
+        FROM shaxmat_turnirlar
+        WHERE id=?
+    """, (turnir_id,)).fetchone()
+
+    if not turnir or turnir["turnir_turi"] != "afc_elite":
+        conn.close()
+        abort(404)
+
+    if turnir["holat"] != "Ochiq" or count != 32:
+        conn.close()
+        abort(400)
+
+    conn.execute("""
+        UPDATE shaxmat_turnirlar
+        SET holat='Boshlandi'
+        WHERE id=?
+    """, (turnir_id,))
+
+    conn.commit()
+    conn.close()
+
+    return redirect(url_for("shaxmat_turnir"))
+
+
+@app.route("/shaxmat/afc/<int:turnir_id>/keyingi-tur", methods=["POST"])
+def afc_keyingi_tur(turnir_id):
+    if not turnir_admin():
+        abort(403)
+
+    conn = shaxmat_db()
+
+    try:
+        afc_keyingi_turni_yaratish(conn, turnir_id)
+    except ValueError as e:
+        conn.close()
+        return str(e), 400
+
+    conn.close()
+    return redirect(url_for("shaxmat_turnir"))
+
+
+@app.route(
+    "/shaxmat/afc/<int:turnir_id>/natija/<int:oyin_id>",
+    methods=["POST"]
+)
+def afc_natija(turnir_id, oyin_id):
+    if not turnir_admin():
+        abort(403)
+
+    natija = request.form.get("natija")
+
+    if natija not in ("1-0", "0-1", "1/2-1/2"):
+        abort(400)
+
+    conn = shaxmat_db()
+
+    game = conn.execute("""
+        SELECT id
+        FROM turnir_oyinlari
+        WHERE id=? AND turnir_id=? AND bosqich='liga'
+    """, (oyin_id, turnir_id)).fetchone()
+
+    if not game:
+        conn.close()
+        abort(404)
+
+    conn.execute("""
+        UPDATE turnir_oyinlari
+        SET natija=?
+        WHERE id=? AND turnir_id=? AND bosqich='liga'
+    """, (natija, oyin_id, turnir_id))
+
+    conn.commit()
+    conn.close()
+
+    return redirect(url_for("shaxmat_turnir"))
+
+
+@app.route("/shaxmat/afc/<int:turnir_id>/jadval")
+def afc_jadval_sahifasi(turnir_id):
+    conn = shaxmat_db()
+
+    turnir = conn.execute("""
+        SELECT id, nom, sana, holat
+        FROM shaxmat_turnirlar
+        WHERE id=? AND turnir_turi='afc_elite'
+    """, (turnir_id,)).fetchone()
+
+    if not turnir:
+        conn.close()
+        abort(404)
+
+    jadval = afc_jadval(conn, turnir_id)
+
+    conn.close()
+
+    return render_template(
+        "afc_elite.html",
+        turnir=turnir,
+        jadval=jadval,
+        admin=turnir_admin()
+    )
+
+# ==========================================
+# AFC ELITE TIZIMI YAKUNI
+# ==========================================
+
+# ==========================================
+# SHAXMAT TURNIRI — UMUMIY RO'YXAT
+# ==========================================
+
+@app.route("/shaxmat/afc")
+def afc_turnirlar_sahifasi():
+    conn = shaxmat_db()
+    from afc_elite.db import afc_bazasini_yangilash
+    afc_bazasini_yangilash(conn)
+
+    rows = conn.execute("""
+        SELECT t.id, t.nom, t.sana, t.holat,
+               COUNT(i.telegram_id) AS qatnashchilar
+        FROM shaxmat_turnirlar t
+        LEFT JOIN turnir_ishtirokchilari i ON i.turnir_id=t.id
+        WHERE t.turnir_turi='afc_elite'
+        GROUP BY t.id
+        ORDER BY t.id DESC
+    """).fetchall()
+
+    conn.close()
+
+    return render_template(
+        "afc_elite_list.html",
+        turnirlar=rows,
+        admin=turnir_admin()
+    )
+
+# ==========================================
+
+# ==========================================
+# SHAXMAT TURNIRI — TOP-16 PLEY-OFF
+# ==========================================
+
+from afc_elite.playoff import (
+    pleyoff_yaratish,
+    pleyoff_keyingi_bosqich
+)
+
+
+@app.route("/shaxmat/afc/<int:turnir_id>/pleyoff-yaratish", methods=["POST"])
+def afc_pleyoff_yaratish_route(turnir_id):
+    if not turnir_admin():
+        abort(403)
+
+    conn = shaxmat_db()
+    turnir = conn.execute("""
+        SELECT id, turnir_turi
+        FROM shaxmat_turnirlar WHERE id=?
+    """, (turnir_id,)).fetchone()
+
+    if not turnir or turnir["turnir_turi"] != "afc_elite":
+        conn.close()
+        abort(404)
+
+    try:
+        jadval = afc_jadval(conn, turnir_id)
+        pleyoff_yaratish(conn, turnir_id, jadval)
+    except ValueError as e:
+        conn.close()
+        return str(e), 400
+
+    conn.close()
+    return redirect(url_for("afc_jadval_sahifasi", turnir_id=turnir_id))
+
+
+@app.route(
+    "/shaxmat/afc/<int:turnir_id>/pleyoff-natija/<int:oyin_id>",
+    methods=["POST"]
+)
+def afc_pleyoff_natija_route(turnir_id, oyin_id):
+    if not turnir_admin():
+        abort(403)
+
+    natija = request.form.get("natija")
+    if natija not in ("1-0", "0-1"):
+        abort(400)
+
+    conn = shaxmat_db()
+    conn.execute("""
+        UPDATE turnir_oyinlari
+        SET natija=?
+        WHERE id=? AND turnir_id=?
+        AND bosqich IN ('1/8 final', 'Chorak final', 'Yarim final', 'Final')
+    """, (natija, oyin_id, turnir_id))
+
+    conn.commit()
+    conn.close()
+    return redirect(url_for("afc_jadval_sahifasi", turnir_id=turnir_id))
+
+
+@app.route(
+    "/shaxmat/afc/<int:turnir_id>/pleyoff-keyingi",
+    methods=["POST"]
+)
+def afc_pleyoff_keyingi_route(turnir_id):
+    if not turnir_admin():
+        abort(403)
+
+    conn = shaxmat_db()
+    try:
+        yangi = pleyoff_keyingi_bosqich(conn, turnir_id)
+
+        if yangi == "Final":
+            conn.execute("""
+                UPDATE shaxmat_turnirlar
+                SET holat='Yakunlandi'
+                WHERE id=?
+            """, (turnir_id,))
+            conn.commit()
+
+    except ValueError as e:
+        conn.close()
+        return str(e), 400
+
+    conn.close()
+    return redirect(url_for("afc_jadval_sahifasi", turnir_id=turnir_id))
+
+# ==========================================
+
+
+@app.route("/shaxmat/afc/<int:turnir_id>/kuzatish")
+def afc_oyinlarni_kuzatish(turnir_id):
+    conn = shaxmat_db()
+    turnir = conn.execute("""
+        SELECT id, nom, sana FROM shaxmat_turnirlar
+        WHERE id=? AND turnir_turi='afc_elite'
+    """, (turnir_id,)).fetchone()
+
+    if not turnir:
+        conn.close()
+        abort(404)
+
+    games = conn.execute("""
+        SELECT id, raund, oq_ism, qora_ism, natija, bosqich
+        FROM turnir_oyinlari
+        WHERE turnir_id=?
+        ORDER BY raund, id
+    """, (turnir_id,)).fetchall()
+
+    conn.close()
+    return render_template(
+        "afc_kuzatuv.html",
+        turnir=turnir,
+        games=games,
+        game=None
+    )
+
+
+@app.route("/shaxmat/afc/<int:turnir_id>/kuzatish/<int:oyin_id>")
+def afc_bitta_oyinni_kuzatish(turnir_id, oyin_id):
+    conn = shaxmat_db()
+    game = conn.execute("""
+        SELECT id, turnir_id, oq_ism, qora_ism, natija, raund
+        FROM turnir_oyinlari
+        WHERE id=? AND turnir_id=?
+    """, (oyin_id, turnir_id)).fetchone()
+
+    turnir = conn.execute("""
+        SELECT id, nom FROM shaxmat_turnirlar WHERE id=?
+    """, (turnir_id,)).fetchone()
+    conn.close()
+
+    if not game or not turnir:
+        abort(404)
+
+    return render_template(
+        "afc_kuzatuv.html",
+        turnir=turnir,
+        games=[],
+        game=game
+    )
 

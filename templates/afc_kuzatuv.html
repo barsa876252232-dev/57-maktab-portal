@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>57BOYSUN — O'yinlarni kuzatish</title>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<style>
+body{margin:0;background:#0f172a;color:white;font-family:Arial;padding:18px}
+.card{background:#1e293b;padding:16px;border-radius:14px;margin:12px 0}
+a,button{color:white;background:#2563eb;padding:11px 15px;border:0;border-radius:8px;text-decoration:none;display:inline-block;margin:5px}
+.board{display:grid;grid-template-columns:repeat(8,1fr);max-width:440px;margin:20px auto}
+.cell{aspect-ratio:1;display:flex;align-items:center;justify-content:center;font-size:clamp(23px,6vw,42px)}
+.light{background:#eee;color:#111}.dark{background:#64748b;color:white}
+</style>
+</head>
+<body>
+<h2>🏆 57BOYSUN — SHAXMAT TURNIRI</h2>
+<h3>{{ turnir.nom }}</h3>
+
+{% if game %}
+<div class="card">
+<h3>{{ game.oq_ism }} — {{ game.qora_ism }}</h3>
+<p id="status">Jonli o'yinga ulanish kutilmoqda...</p>
+<div id="board" class="board"></div>
+<button onclick="tomosha()">O'yinni kuzatish</button>
+<button onclick="oyin()">O'yinga kirish</button>
+<p id="natija"></p>
+</div>
+<script>
+const socket = io();
+const gameId = {{ game.id }};
+const pieces = {
+ K:"♔",Q:"♕",R:"♖",B:"♗",N:"♘",P:"♙",
+ k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"
+};
+function chiz(fen){
+ const board=document.getElementById("board");
+ board.innerHTML="";
+ if(!fen)return;
+ const rows=fen.split(" ")[0].split("/");
+ rows.forEach((row,y)=>{
+  let x=0;
+  for(const c of row){
+   if(!isNaN(Number(c))){x+=Number(c);continue;}
+   const cell=document.createElement("div");
+   cell.className="cell "+((x+y)%2===0?"light":"dark");
+   cell.textContent=pieces[c]||"";
+   board.appendChild(cell);x++;
+  }
+ });
+}
+function tomosha(){
+ socket.emit("turnir_tomosha_qilish",{oyin_id:gameId});
+ document.getElementById("status").textContent="Jonli taxta yuklanmoqda...";
+}
+function oyin(){
+ socket.emit("turnir_oyiniga_qoshilish",{oyin_id:gameId});
+}
+socket.on("connect",tomosha);
+socket.on("turnir_xonaga_kirdingiz",d=>{
+ chiz(d.fen);
+ document.getElementById("status").textContent="Siz "+d.rang+" tomonda o'ynayapsiz.";
+});
+socket.on("kuzatuv_yangilanish",d=>{
+ chiz(d.fen);
+ document.getElementById("status").textContent=d.oq+" — "+d.qora;
+ document.getElementById("natija").textContent=d.natija==="Kutilmoqda"?"O'yin davom etmoqda":("Natija: "+d.natija);
+});
+socket.on("raqib_yurdi",d=>{
+ chiz(d.fen);
+ if(d.tugadi){
+  document.getElementById("status").textContent="O'yin yakunlandi";
+  document.getElementById("natija").textContent="Natija: "+d.natija;
+ }
+});
+socket.on("shaxmat_xatosi",d=>{
+ document.getElementById("status").textContent=d.xabar;
+});
+</script>
+{% else %}
+{% for g in games %}
+<div class="card">
+<b>{{ g.oq_ism }} — {{ g.qora_ism }}</b>
+<p>Tur: {{ g.raund }} | Holat: {{ g.natija }}</p>
+<a href="{{ url_for('afc_bitta_oyinni_kuzatish',turnir_id=turnir.id,oyin_id=g.id) }}">Kuzatish</a>
+</div>
+{% else %}
+<p>Hozircha o'yinlar mavjud emas.</p>
+{% endfor %}
+{% endif %}
+<a href="/shaxmat/afc/{{ turnir.id }}/jadval">Turnir jadvaliga qaytish</a>
+</body>
+</html>
